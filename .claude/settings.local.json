@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(python --version)",
+      "PowerShell(Start-Process powershell -ArgumentList '-NoExit', '-Command', 'cd \"c:\\\\Users\\\\mmaze\\\\OneDrive\\\\Desktop\\\\Test\\\\backend\"; python -m uvicorn app.main:app --reload --port 8000')",
+      "PowerShell(Start-Process \"http://localhost:5173\")",
+      "PowerShell(Invoke-WebRequest -Uri \"http://localhost:8000/api/auth/login\" -Method POST -ContentType \"application/json\" -Body '{\"email\":\"admin@company.com\",\"password\":\"admin123\"}' -UseBasicParsing)",
+      "PowerShell($py = \"C:\\\\Users\\\\mmaze\\\\AppData\\\\Local\\\\Python\\\\pythoncore-3.14-64\\\\python.exe\"; cd \"c:\\\\Users\\\\mmaze\\\\OneDrive\\\\Desktop\\\\Test\\\\backend\"; & $py -m uvicorn app.main:app --port 8000 2>&1 | Select-Object -First 20)",
+      "PowerShell($response = Invoke-WebRequest -Uri \"http://localhost:8000/api/auth/login\" -Method POST -ContentType \"application/json\" -Body '{\"email\":\"admin@company.com\",\"password\":\"admin123\"}' -UseBasicParsing; Write-Host \"Status: $\\($response.StatusCode\\)\"; Write-Host \"Body: $\\($response.Content\\)\")",
+      "PowerShell(Invoke-WebRequest -Uri \"http://localhost:5173/\" -UseBasicParsing -TimeoutSec 3)",
+      "PowerShell(Start-Process powershell -ArgumentList '-NoExit', '-Command', \"cd 'c:\\\\Users\\\\mmaze\\\\OneDrive\\\\Desktop\\\\Test\\\\frontend'; npm run dev\")",
+      "PowerShell(Invoke-WebRequest -Uri \"http://localhost:5173/\" -UseBasicParsing -TimeoutSec 5)",
+      "PowerShell(Invoke-WebRequest -Uri \"http://localhost:5173/\" -UseBasicParsing -TimeoutSec 8)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 5173 -ErrorAction SilentlyContinue)",
+      "PowerShell(Start-Process \"http://localhost:5174\")",
+      "PowerShell(Invoke-WebRequest \"http://localhost:8000/\" -UseBasicParsing -TimeoutSec 3)",
+      "PowerShell(Invoke-WebRequest \"http://localhost:5174/\" -UseBasicParsing -TimeoutSec 3)"
+    ]
+  }
+}

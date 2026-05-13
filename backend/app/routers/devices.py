@@ -1,0 +1,220 @@
+from fastapi import APIRouter, Depends, Query, HTTPException
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_
+from datetime import datetime, timezone
+from typing import Optional, List
+from ..database import get_db
+from .. import models, schemas
+from ..auth import hash_password
+from .auth import get_current_user_dep, require_admin
+import re
+
+router = APIRouter()
+
+
+# ── Stats ────────────────────────────────────────────────────────────────────
+
+@router.get("/stats", response_model=schemas.StatsResponse)
+def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):
+    active = db.query(models.Device).filter(models.Device.cleared == False)
+    return {
+        "total_devices": active.count(),
+        "total_users": db.query(models.User).count(),
+        "open_tickets": db.query(models.Ticket).filter(models.Ticket.status == "Open").count(),
+        "laptops": active.filter(models.Device.has_laptop == True).count(),
+        "desktops": active.filter(models.Device.has_pc == True).count(),
+    }
+
+
+# ── Filter options (for dropdowns) ───────────────────────────────────────────
+
+@router.get("/options")
+def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+    active = db.query(models.Device).filter(models.Device.cleared == False)
+
+    def uniq(col):
+        return sorted({v for (v,) in db.query(col).filter(col.isnot(None)).distinct() if v and str(v).strip()})
+
+    all_os = sorted(set(
+        uniq(models.Device.lp_os) + uniq(models.Device.pc_os)
+    ))
+    return {
+        "sites":     uniq(models.Device.site),
+        "locations": uniq(models.Device.location),
+        "brands":    uniq(models.Device.brand),
+        "os":        all_os,
+    }
+
+
+# ── List (active inventory) ───────────────────────────────────────────────────
+
+@router.get("", response_model=List[schemas.DeviceResponse])
+def get_devices(
+    search:   str = Query(None),
+    site:     str = Query(None),
+    location: str = Query(None),
+    brand:    str = Query(None),
+    os:       str = Query(None),
+    dtype:    str = Query(None),   # "laptop" | "pc" | "both"
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    q = (db.query(models.Device)
+           .options(joinedload(models.Device.assigned_user))
+           .filter(models.Device.cleared == False))
+
+    if site:
+        q = q.filter(models.Device.site == site)
+    if search:
+        q = q.join(models.User, isouter=True).filter(or_(
+            models.Device.device_name.ilike(f"%{search}%"),
+            models.Device.brand.ilike(f"%{search}%"),
+            models.Device.model.ilike(f"%{search}%"),
+            models.Device.serial_number.ilike(f"%{search}%"),
+            models.Device.location.ilike(f"%{search}%"),
+            models.User.name.ilike(f"%{search}%"),
+        ))
+    if location:
+        q = q.filter(models.Device.location == location)
+    if brand:
+        q = q.filter(models.Device.brand == brand)
+    if os:
+        q = q.filter(or_(
+            models.Device.lp_os.ilike(f"%{os}%"),
+            models.Device.pc_os.ilike(f"%{os}%"),
+        ))
+    if dtype == "laptop":
+        q = q.filter(models.Device.has_laptop == True)
+    elif dtype == "pc":
+        q = q.filter(models.Device.has_pc == True)
+    elif dtype == "both":
+        q = q.filter(models.Device.has_laptop == True, models.Device.has_pc == True)
+
+    return q.all()
+
+
+# ── Clearances list ───────────────────────────────────────────────────────────
+
+@router.get("/clearances", response_model=List[schemas.DeviceResponse])
+def get_clearances(db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+    return (db.query(models.Device)
+              .options(joinedload(models.Device.assigned_user))
+              .filter(models.Device.cleared == True)
+              .order_by(models.Device.cleared_at.desc())
+              .all())
+
+
+# ── My devices (employee) ─────────────────────────────────────────────────────
+
+@router.get("/my", response_model=List[schemas.DeviceResponse])
+def get_my_devices(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_dep)):
+    return (db.query(models.Device)
+              .filter(models.Device.assigned_user_id == current_user.id,
+                      models.Device.cleared == False)
+              .all())
+
+
+# ── Create ────────────────────────────────────────────────────────────────────
+
+@router.post("", response_model=schemas.DeviceResponse)
+def create_device(
+    data: schemas.DeviceCreate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    name = " ".join(data.employee_name.strip().split()).title()
+    user = db.query(models.User).filter(models.User.name.ilike(name)).first()
+    if not user:
+        base = re.sub(r"[^a-z0-9.]", "", name.lower().replace(" ", "."))
+        email = f"{base}@company.com"
+        suffix = 1
+        while db.query(models.User).filter(models.User.email == email).first():
+            email = f"{base}{suffix}@company.com"
+            suffix += 1
+        user = models.User(name=name, email=email, role="Employee",
+                           location=data.location,
+                           hashed_password=hash_password("changeme123"))
+        db.add(user)
+        db.flush()
+
+    device = models.Device(
+        assigned_user_id=user.id,
+        location=data.location,
+        device_name=data.device_name,
+        brand=data.brand,
+        model=data.model,
+        serial_number=data.serial_number,
+        has_laptop=data.has_laptop,
+        has_pc=data.has_pc,
+        lp_os=data.lp_os,
+        pc_os=data.pc_os,
+        screen_count=data.screen_count,
+    )
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+# ── Update ────────────────────────────────────────────────────────────────────
+
+@router.patch("/{device_id}", response_model=schemas.DeviceResponse)
+def update_device(
+    device_id: int,
+    data: schemas.DeviceUpdate,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    device = (db.query(models.Device)
+                .options(joinedload(models.Device.assigned_user))
+                .filter(models.Device.id == device_id).first())
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    for field, value in data.model_dump(exclude_none=True).items():
+        setattr(device, field, value)
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+# ── Clear (soft-delete → clearances) ─────────────────────────────────────────
+
+@router.patch("/{device_id}/clear", response_model=schemas.DeviceResponse)
+def clear_device(
+    device_id: int,
+    data: schemas.DeviceClear,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    device = db.query(models.Device).filter(models.Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.cleared = True
+    device.cleared_at = datetime.now(timezone.utc)
+    device.cleared_by_id = current_user.id
+    device.clearance_notes = data.clearance_notes
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+# ── Restore from clearances ───────────────────────────────────────────────────
+
+@router.patch("/{device_id}/restore", response_model=schemas.DeviceResponse)
+def restore_device(
+    device_id: int,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    device = (db.query(models.Device)
+                .options(joinedload(models.Device.assigned_user))
+                .filter(models.Device.id == device_id).first())
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.cleared = False
+    device.cleared_at = None
+    device.cleared_by_id = None
+    device.clearance_notes = None
+    db.commit()
+    db.refresh(device)
+    return device

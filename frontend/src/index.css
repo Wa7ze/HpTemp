@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { box-sizing: border-box; }
+
+  body {
+    background-color: #0C0C0C;
+    color: #EDEDED;
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: #141414; }
+  ::-webkit-scrollbar-thumb { background: #333333; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #FF9550; }
+}
+
+@layer components {
+  .card {
+    @apply bg-surface border border-border rounded-2xl shadow-card;
+  }
+
+  .btn-primary {
+    @apply bg-accent-gradient text-white font-semibold px-5 py-2.5 rounded-xl
+           hover:shadow-glow transition-all duration-200 active:scale-95;
+  }
+
+  .btn-ghost {
+    @apply text-muted hover:text-primary hover:bg-surface-2 px-4 py-2 rounded-xl
+           transition-all duration-150;
+  }
+
+  .input {
+    @apply w-full bg-surface-2 border border-border rounded-xl px-4 py-2.5
+           text-primary placeholder-muted-2 focus:outline-none focus:border-accent
+           transition-colors duration-150;
+  }
+
+  .badge-open {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium
+           bg-emerald-500/10 text-emerald-400 border border-emerald-500/20;
+  }
+
+  .badge-closed {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium
+           bg-surface-2 text-muted border border-border;
+  }
+
+  .badge-category {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium
+           bg-accent/10 text-accent border border-accent/20;
+  }
+}
