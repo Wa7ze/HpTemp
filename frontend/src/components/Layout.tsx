@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
-import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, ChevronRight } from 'lucide-react'
+import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X } from 'lucide-react'
 
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string }
 
@@ -9,6 +10,7 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
   const { user, logout, isAdmin } = useAuth()
   const direction = useNavDirection()
   const location = useLocation()
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const handleLogout = () => { logout(); window.location.href = '/login' }
 
@@ -17,50 +19,88 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard'  },
       { to: '/inventory', icon: Database,         label: 'Inventory'  },
       { to: '/clearances',icon: UserX,            label: 'Clearances' },
+      { to: '/sessions',  icon: Activity,         label: 'Sessions'   },
     ] : []),
     { to: '/tickets', icon: TicketCheck, label: 'Tickets' },
   ]
 
   return (
-    <div className="flex min-h-screen bg-bg">
-      <aside className="w-56 shrink-0 flex flex-col bg-surface border-r border-border">
-        <div className="flex items-center gap-3 px-4 py-5 border-b border-border">
-          <div className="w-8 h-8 rounded-xl bg-accent-gradient flex items-center justify-center shadow-glow-sm">
+    <div className="flex h-screen overflow-hidden">
+
+      {/* ── Mobile backdrop ─────────────────────────────────────────────────── */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 z-30 md:hidden"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
+
+      {/* ── Sidebar — drawer on mobile, static on md+ ───────────────────────── */}
+      <aside
+        className={`
+          fixed inset-y-0 left-0 z-40 w-64 flex flex-col border-r border-border
+          transition-transform duration-200
+          ${menuOpen ? 'translate-x-0' : '-translate-x-full'}
+          md:relative md:w-56 md:shrink-0 md:translate-x-0
+        `}
+        style={{
+          background: 'linear-gradient(180deg, #1C1814 0%, #171410 60%, #131008 100%)',
+          boxShadow: '2px 0 24px rgba(0,0,0,0.40)',
+        }}
+      >
+        {/* Logo */}
+        <div className="flex items-center gap-3 px-4 py-5 border-b border-border/70">
+          <div className="w-8 h-8 rounded-xl bg-accent-gradient flex items-center justify-center shadow-glow-sm shrink-0">
             <Monitor className="w-4 h-4 text-white" />
           </div>
-          <div>
-            <p className="font-semibold text-primary text-sm">IT Portal</p>
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-primary text-sm tracking-wide">IT Portal</p>
             <p className="text-muted text-xs">Helpdesk & Inventory</p>
           </div>
+          {/* Close button — mobile only */}
+          <button
+            onClick={() => setMenuOpen(false)}
+            className="md:hidden p-1.5 text-muted hover:text-primary hover:bg-surface-2 rounded-lg transition-colors shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
+        {/* Nav links */}
         <nav className="flex-1 px-2 py-3 space-y-0.5">
           {navItems.map(({ to, icon: Icon, label }) => (
             <NavLink key={to} to={to}
+              onClick={() => setMenuOpen(false)}
               className={({ isActive }) =>
                 `flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                  isActive ? 'bg-accent/12 text-accent border border-accent/20' : 'text-muted hover:text-primary hover:bg-surface-2'
+                  isActive
+                    ? 'bg-accent/12 text-accent border border-accent/25 shadow-[inset_0_1px_0_rgba(255,200,130,0.08)]'
+                    : 'text-muted hover:text-stone-200 hover:bg-surface-2'
                 }`}
             >
               {({ isActive }) => (
                 <>
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-accent' : ''}`} />
                   <span className="flex-1">{label}</span>
-                  {isActive && <ChevronRight className="w-3 h-3 text-accent" />}
+                  {isActive && <ChevronRight className="w-3 h-3 text-accent/70" />}
                 </>
               )}
             </NavLink>
           ))}
         </nav>
 
-        <div className="p-2 border-t border-border">
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-surface-2 mb-1.5">
-            <div className="w-7 h-7 rounded-full bg-accent-gradient flex items-center justify-center shrink-0">
+        {/* User + sign out */}
+        <div className="p-2 border-t border-border/70">
+          <div
+            className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl mb-1.5"
+            style={{ background: 'rgba(40,34,26,0.7)', border: '1px solid rgba(74,66,56,0.5)' }}
+          >
+            <div className="w-7 h-7 rounded-full bg-accent-gradient flex items-center justify-center shrink-0 shadow-glow-sm">
               <span className="text-white text-xs font-bold">{user?.name?.charAt(0)?.toUpperCase() ?? 'U'}</span>
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-primary text-xs font-medium truncate">{user?.name}</p>
-              <p className="text-muted text-xs">{user?.role}</p>
+              <p className="text-muted text-xs truncate">{user?.role}</p>
             </div>
           </div>
           <button onClick={handleLogout}
@@ -70,13 +110,34 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
         </div>
       </aside>
 
+      {/* ── Main area ──────────────────────────────────────────────────────── */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="px-7 py-5 border-b border-border bg-surface/60 shrink-0">
-          <h1 className="text-lg font-semibold text-primary">{title}</h1>
-          {subtitle && <p className="text-muted text-xs mt-0.5">{subtitle}</p>}
+        {/* Page header */}
+        <header
+          className="px-4 md:px-7 py-4 md:py-5 border-b border-border shrink-0 flex items-center gap-3"
+          style={{
+            background: 'linear-gradient(to bottom, rgba(24,20,16,0.92), rgba(20,16,12,0.80))',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          {/* Hamburger — mobile only */}
+          <button
+            onClick={() => setMenuOpen(true)}
+            className="md:hidden p-1.5 text-muted hover:text-primary hover:bg-surface-2 rounded-lg transition-colors shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-base md:text-lg font-semibold text-primary tracking-tight truncate">{title}</h1>
+            {subtitle && <p className="text-muted text-xs mt-0.5 truncate">{subtitle}</p>}
+          </div>
         </header>
-        <div key={location.pathname}
-          className={`flex-1 p-7 overflow-auto ${direction === 'down' ? 'animate-slide-down' : 'animate-slide-up'}`}>
+
+        {/* Page content */}
+        <div
+          key={location.pathname}
+          className={`flex-1 min-h-0 p-4 md:p-7 overflow-auto flex flex-col ${direction === 'down' ? 'animate-slide-down' : 'animate-slide-up'}`}
+        >
           {children}
         </div>
       </main>

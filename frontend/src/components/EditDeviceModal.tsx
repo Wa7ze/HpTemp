@@ -15,13 +15,18 @@ interface Device {
   lp_os: string | null
   pc_os: string | null
   screen_count: number
-  assigned_user: { name: string; email: string } | null
+  ext_num: string | null
+  employee_num: string | null
+  ip_address: string | null
+  assigned_user: { id: number; name: string; email: string } | null
 }
 
 interface FormData {
   location: string; device_name: string; brand: string; model: string
   serial_number: string; has_laptop: boolean; has_pc: boolean
   lp_os: string; pc_os: string; screen_count: number
+  ext_num: string; employee_num: string; ip_address: string
+  user_email: string
 }
 
 export default function EditDeviceModal({ device, onClose, onSaved }: { device: Device; onClose: () => void; onSaved: () => void }) {
@@ -39,6 +44,10 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
       lp_os:         device.lp_os         ?? '',
       pc_os:         device.pc_os         ?? '',
       screen_count:  device.screen_count,
+      ext_num:       device.ext_num       ?? '',
+      employee_num:  device.employee_num  ?? '',
+      ip_address:    device.ip_address    ?? '',
+      user_email:    device.assigned_user?.email ?? '',
     },
   })
 
@@ -55,7 +64,15 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
         serial_number: data.serial_number || null,
         lp_os:         data.lp_os         || null,
         pc_os:         data.pc_os         || null,
+        ext_num:       data.ext_num       || null,
+        employee_num:  data.employee_num  || null,
+        ip_address:    data.ip_address    || null,
       })
+      // Update email separately if changed and user exists
+      const newEmail = data.user_email.trim()
+      if (device.assigned_user && newEmail && newEmail !== device.assigned_user.email) {
+        await api.patch(`/users/${device.assigned_user.id}`, { email: newEmail })
+      }
       onSaved(); onClose()
     } catch (e: any) {
       setError(e.response?.data?.detail ?? 'Failed to save')
@@ -76,6 +93,14 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
         {error && <p className="text-red-400 text-sm mb-4">{error}</p>}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {/* Employee email — full width */}
+          {device.assigned_user && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">Employee Email</label>
+              <input {...register('user_email')} type="email" placeholder="email@alessa.com.sa" className="input text-sm" />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-muted mb-1">Location</label>
@@ -100,6 +125,18 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
             <div>
               <label className="block text-xs font-medium text-muted mb-1">Screens</label>
               <input type="number" {...register('screen_count')} min={0} max={4} className="input text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">Employee No.</label>
+              <input {...register('employee_num')} placeholder="EMP-001" className="input text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">Ext. Number</label>
+              <input {...register('ext_num')} placeholder="1234" className="input text-sm" />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-muted mb-1">IP Address</label>
+              <input {...register('ip_address')} placeholder="192.168.1.100" className="input text-sm" />
             </div>
           </div>
 

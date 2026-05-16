@@ -99,6 +99,28 @@ COLUMN_PATTERNS: dict[str, list[str]] = {
         r"^num.?screen",
         r"^monitor.?count$",
     ],
+    # Extension number (phone extension)
+    "ext_num": [
+        r"^ext\.?(\s*no\.?|\s*num)?$",
+        r"^extension$",
+        r"^phone.?ext",
+        r"^ext.?number$",
+    ],
+    # Employee / payroll number
+    "employee_num": [
+        r"^emp\.?\s*(no\.?|num|id|number)?$",
+        r"^employee.?(no\.?|num|id|number)$",
+        r"^payroll.?(no\.?|num|id)?$",
+        r"^staff.?(no\.?|id)$",
+        r"^personnel.?no\.?$",
+    ],
+    # IP address
+    "ip_address": [
+        r"^ip$",
+        r"^ip.?address$",
+        r"^ipv?4?$",
+        r"^network.?address$",
+    ],
 }
 
 # Row values in the Name column that should be skipped (subheaders / totals / serial col)
@@ -297,11 +319,14 @@ async def upload_excel(
             # ── User ──
             user = db.query(models.User).filter(models.User.name.ilike(name)).first()
             if not user:
-                base = re.sub(r"[^a-z0-9.]", "", name.lower().replace(" ", "."))
-                email = f"{base}@company.com"
+                parts = name.split()
+                first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
+                last_name = re.sub(r"[^a-z]", "", parts[-1].lower())
+                base = first_initial + last_name
+                email = f"{base}@alessa.com.sa"
                 suffix = 1
                 while db.query(models.User).filter(models.User.email == email).first():
-                    email = f"{base}{suffix}@company.com"
+                    email = f"{base}{suffix}@alessa.com.sa"
                     suffix += 1
                 user = models.User(
                     name=name, email=email, role="Employee",
@@ -332,7 +357,8 @@ async def upload_excel(
 
             for field in ("site", "location", "device_name", "brand", "model",
                           "serial_number", "has_laptop", "has_pc",
-                          "lp_os", "pc_os", "screen_count"):
+                          "lp_os", "pc_os", "screen_count",
+                          "ext_num", "employee_num", "ip_address"):
                 val = data.get(field)
                 if val is not None:
                     setattr(device, field, val)

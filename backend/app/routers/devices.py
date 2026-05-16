@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from ..database import get_db
 from .. import models, schemas
@@ -17,12 +17,20 @@ router = APIRouter()
 @router.get("/stats", response_model=schemas.StatsResponse)
 def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):
     active = db.query(models.Device).filter(models.Device.cleared == False)
+    laptops = active.filter(models.Device.has_laptop == True).count()
+    desktops = active.filter(models.Device.has_pc == True).count()
+    # Active sessions: users who logged in within the last 8 hours (token lifetime)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=8)
+    active_sessions = (db.query(models.User)
+                         .filter(models.User.last_login >= cutoff)
+                         .count())
     return {
-        "total_devices": active.count(),
-        "total_users": db.query(models.User).count(),
-        "open_tickets": db.query(models.Ticket).filter(models.Ticket.status == "Open").count(),
-        "laptops": active.filter(models.Device.has_laptop == True).count(),
-        "desktops": active.filter(models.Device.has_pc == True).count(),
+        "total_devices": laptops + desktops,
+        "total_users": db.query(models.User).filter(models.User.role != "Admin").count(),
+        "closed_tickets": db.query(models.Ticket).filter(models.Ticket.status == "Closed").count(),
+        "active_sessions": active_sessions,
+        "laptops": laptops,
+        "desktops": desktops,
     }
 
 
@@ -72,6 +80,9 @@ def get_devices(
             models.Device.model.ilike(f"%{search}%"),
             models.Device.serial_number.ilike(f"%{search}%"),
             models.Device.location.ilike(f"%{search}%"),
+            models.Device.ext_num.ilike(f"%{search}%"),
+            models.Device.employee_num.ilike(f"%{search}%"),
+            models.Device.ip_address.ilike(f"%{search}%"),
             models.User.name.ilike(f"%{search}%"),
         ))
     if location:
@@ -125,11 +136,14 @@ def create_device(
     name = " ".join(data.employee_name.strip().split()).title()
     user = db.query(models.User).filter(models.User.name.ilike(name)).first()
     if not user:
-        base = re.sub(r"[^a-z0-9.]", "", name.lower().replace(" ", "."))
-        email = f"{base}@company.com"
+        parts = name.split()
+        first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
+        last_name = re.sub(r"[^a-z]", "", parts[-1].lower())
+        base = first_initial + last_name
+        email = f"{base}@alessa.com.sa"
         suffix = 1
         while db.query(models.User).filter(models.User.email == email).first():
-            email = f"{base}{suffix}@company.com"
+            email = f"{base}{suffix}@alessa.com.sa"
             suffix += 1
         user = models.User(name=name, email=email, role="Employee",
                            location=data.location,
@@ -149,6 +163,9 @@ def create_device(
         lp_os=data.lp_os,
         pc_os=data.pc_os,
         screen_count=data.screen_count,
+        ext_num=data.ext_num,
+        employee_num=data.employee_num,
+        ip_address=data.ip_address,
     )
     db.add(device)
     db.commit()

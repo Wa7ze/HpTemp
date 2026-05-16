@@ -25,9 +25,14 @@ class UserCreate(UserBase):
     password: str
 
 
+class UserUpdate(BaseModel):
+    email: Optional[str] = None
+
+
 class UserResponse(UserBase):
     id: int
     created_at: Optional[datetime] = None
+    last_login: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -50,6 +55,9 @@ class DeviceResponse(BaseModel):
     lp_os: Optional[str] = None
     pc_os: Optional[str] = None
     screen_count: int = 0
+    ext_num: Optional[str] = None
+    employee_num: Optional[str] = None
+    ip_address: Optional[str] = None
     cleared: bool = False
     cleared_at: Optional[datetime] = None
     clearance_notes: Optional[str] = None
@@ -71,6 +79,9 @@ class DeviceCreate(BaseModel):
     lp_os: Optional[str] = None
     pc_os: Optional[str] = None
     screen_count: int = 0
+    ext_num: Optional[str] = None
+    employee_num: Optional[str] = None
+    ip_address: Optional[str] = None
 
 
 class DeviceUpdate(BaseModel):
@@ -84,6 +95,9 @@ class DeviceUpdate(BaseModel):
     lp_os: Optional[str] = None
     pc_os: Optional[str] = None
     screen_count: Optional[int] = None
+    ext_num: Optional[str] = None
+    employee_num: Optional[str] = None
+    ip_address: Optional[str] = None
 
 
 class DeviceClear(BaseModel):
@@ -95,6 +109,16 @@ class DeviceClear(BaseModel):
 class TicketCreate(BaseModel):
     title: str
     description: str
+    department: Optional[str] = None   # manual override; None = auto-route by keyword
+    priority: Optional[str] = None     # only honoured for EDITOR_ROLES
+
+
+class TicketUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    assigned_to: Optional[str] = None
+    priority: Optional[str] = None
+    resolution_notes: Optional[str] = None
 
 
 class TicketClose(BaseModel):
@@ -107,6 +131,7 @@ class TicketResponse(BaseModel):
     description: str
     status: str
     assigned_to: str
+    priority: str = "Normal"
     resolution_notes: Optional[str] = None
     creator_id: int
     closed_by: Optional[int] = None
@@ -131,6 +156,7 @@ class UploadResult(BaseModel):
 class StatsResponse(BaseModel):
     total_devices: int
     total_users: int
-    open_tickets: int
+    closed_tickets: int
+    active_sessions: int
     laptops: int
     desktops: int

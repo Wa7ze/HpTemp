@@ -51,7 +51,63 @@ def create_default_admin(db: Session):
         ))
         db.commit()
     elif existing.name == "Administrator":
-        # One-time migration: update old default name and password
         existing.name = "Admin"
         existing.hashed_password = hash_password("IT@@lE$$a")
+        db.commit()
+
+
+def migrate_email_to_alessa(db: Session):
+    """Rewrite legacy @company.com employee emails to firstletter+lastname@alessa.com.sa.
+    Uses only 2 DB queries — all conflict resolution happens in Python memory."""
+    import re
+    try:
+        to_migrate = (
+            db.query(models.User)
+              .filter(models.User.email.like("%@company.com"), models.User.role != "Admin")
+              .all()
+        )
+        if not to_migrate:
+            return
+
+        # Snapshot all existing @alessa emails so we never collide
+        taken: set[str] = {
+            r[0] for r in
+            db.query(models.User.email)
+              .filter(models.User.email.like("%@alessa.com.sa"))
+              .all()
+        }
+
+        for user in to_migrate:
+            parts = user.name.split()
+            if not parts:
+                continue
+            first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
+            last_name     = re.sub(r"[^a-z]", "", parts[-1].lower())
+            base = first_initial + last_name
+            if not base:
+                continue
+
+            email  = f"{base}@alessa.com.sa"
+            suffix = 1
+            while email in taken:
+                email  = f"{base}{suffix}@alessa.com.sa"
+                suffix += 1
+
+            user.email = email
+            taken.add(email)   # reserve it for subsequent iterations
+
+        db.commit()
+    except Exception:
+        db.rollback()   # don't block startup if something goes wrong
+
+
+def create_default_employee(db: Session):
+    existing = db.query(models.User).filter(models.User.email == "mmatran@alessa.com.sa").first()
+    if not existing:
+        db.add(models.User(
+            name="Mazen Matran",
+            email="mmatran@alessa.com.sa",
+            role="Employee",
+            hashed_password=hash_password("M7600"),
+        ))
         db.commit()

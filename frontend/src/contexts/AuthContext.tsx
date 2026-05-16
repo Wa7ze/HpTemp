@@ -15,6 +15,23 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<User>
   logout: () => void
   isAdmin: boolean
+  isPrivileged: boolean  // can close tickets, see all tickets
+  isEditor: boolean      // can edit tickets + set priority (Admin, IT Support)
+  userDept: string | null  // the department this user's role maps to
+}
+
+// Roles allowed to close tickets
+export const CLOSER_ROLES = new Set(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'])
+
+// Roles allowed to edit ticket fields and set priority
+export const EDITOR_ROLES = new Set(['Admin', 'IT Support'])
+
+// Maps a user's role to their primary department tab
+const ROLE_TO_DEPT: Record<string, string> = {
+  'IT Support': 'IT Support',
+  'Network':    'Network',
+  'Odoo':       'Odoo',
+  'ERP':        'Odoo',
 }
 
 const AuthContext = createContext<AuthContextType>(null!)
@@ -42,8 +59,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('user')
   }
 
+  const role = user?.role ?? ''
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isAdmin: user?.role === 'Admin' }}>
+    <AuthContext.Provider value={{
+      user, token, login, logout,
+      isAdmin:      role === 'Admin',
+      isPrivileged: CLOSER_ROLES.has(role),
+      isEditor:     EDITOR_ROLES.has(role),
+      userDept:     ROLE_TO_DEPT[role] ?? null,
+    }}>
       {children}
     </AuthContext.Provider>
   )

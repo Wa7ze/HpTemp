@@ -5,7 +5,7 @@ from sqlalchemy import text
 from dotenv import load_dotenv
 from .database import engine, SessionLocal
 from . import models
-from .auth import create_default_admin
+from .auth import create_default_admin, create_default_employee, migrate_email_to_alessa
 from .routers import auth, devices, tickets, upload, users
 from .limiter import limiter
 from slowapi import _rate_limit_exceeded_handler
@@ -34,6 +34,11 @@ def run_migrations():
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS closed_by INTEGER REFERENCES users(id)",
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
         "ALTER TABLE devices ADD COLUMN IF NOT EXISTS site VARCHAR",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS ext_num VARCHAR",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS employee_num VARCHAR",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS ip_address VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Normal'",
     ]
     with engine.connect() as conn:
         for stmt in stmts:
@@ -77,6 +82,8 @@ def startup_event():
     db = SessionLocal()
     try:
         create_default_admin(db)
+        migrate_email_to_alessa(db)
+        create_default_employee(db)
     finally:
         db.close()
 

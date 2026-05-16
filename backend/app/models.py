@@ -14,6 +14,7 @@ class User(Base):
     location = Column(String)
     hashed_password = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_login = Column(DateTime(timezone=True), nullable=True)
 
     devices = relationship("Device", back_populates="assigned_user", foreign_keys="Device.assigned_user_id")
     tickets_created = relationship("Ticket", back_populates="creator", foreign_keys="Ticket.creator_id")
@@ -54,6 +55,11 @@ class Device(Base):
     cleared_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     clearance_notes = Column(String, nullable=True)
 
+    # Extra info columns
+    ext_num = Column(String)          # Extension number
+    employee_num = Column(String)     # Employee / payroll number
+    ip_address = Column(String)       # Assigned IP address
+
     # Legacy columns kept for backward compat
     type = Column(String)
     windows_version = Column(String)
@@ -76,6 +82,7 @@ class Ticket(Base):
     description = Column(Text)
     status = Column(String, default="Open")
     assigned_to = Column(String, default="IT Support")
+    priority = Column(String, default="Normal")   # "Normal" | "Urgent"
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     resolution_notes = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

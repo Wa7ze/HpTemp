@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Monitor, Loader2, AlertCircle } from 'lucide-react'
 
 export default function Login() {
   const { login } = useAuth()
-  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -27,17 +25,22 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Background glow orbs */}
-      <div className="absolute top-1/4 left-1/3 w-96 h-96 bg-accent/8 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/3 w-64 h-64 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
+    /* No solid bg — the fixed html gradient shows through */
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
 
-      {/* Grid pattern overlay */}
+      {/* Extra ambient orbs on the login page */}
+      <div className="absolute top-1/4 left-1/3 w-[480px] h-[480px] rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(255,149,80,0.08) 0%, transparent 70%)', filter: 'blur(48px)' }} />
+      <div className="absolute bottom-1/4 right-1/3 w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(170,110,50,0.07) 0%, transparent 70%)', filter: 'blur(36px)' }} />
+
+      {/* Warm grid overlay */}
       <div
-        className="absolute inset-0 opacity-[0.03] pointer-events-none"
+        className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage: 'linear-gradient(#F97316 1px, transparent 1px), linear-gradient(90deg, #F97316 1px, transparent 1px)',
-          backgroundSize: '40px 40px',
+          backgroundImage: 'linear-gradient(rgba(255,180,100,1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,180,100,1) 1px, transparent 1px)',
+          backgroundSize: '48px 48px',
+          opacity: 0.025,
         }}
       />
 
@@ -47,7 +50,7 @@ export default function Login() {
           <div className="w-16 h-16 rounded-2xl bg-accent-gradient flex items-center justify-center shadow-glow mb-4">
             <Monitor className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-primary">IT Portal</h1>
+          <h1 className="text-2xl font-bold text-primary tracking-tight">IT Portal</h1>
           <p className="text-muted text-sm mt-1">Inventory & Helpdesk System</p>
         </div>
 
@@ -96,6 +99,7 @@ export default function Login() {
           </form>
         </div>
 
+        <p className="text-center text-muted text-xs mt-5 opacity-40">Alessa IT Department · Internal System</p>
       </div>
     </div>
   )
