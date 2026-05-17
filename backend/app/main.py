@@ -62,21 +62,25 @@ def run_migrations():
 def encrypt_user_fields(db):
     """One-time migration: encrypt name/email for rows that still have plaintext or missing hashes."""
     from sqlalchemy import or_
-    users = db.query(models.User).filter(
-        or_(models.User.email_hash.is_(None), models.User.name_hash.is_(None))
-    ).all()
-    for user in users:
-        current_name  = user.name
-        current_email = user.email
-        if current_name:
-            user.name  = current_name
-        if current_email:
-            user.email = current_email
-    if users:
-        try:
+    import traceback
+    try:
+        users = db.query(models.User).filter(
+            or_(models.User.email_hash.is_(None), models.User.name_hash.is_(None))
+        ).all()
+        for user in users:
+            current_name  = user.name
+            current_email = user.email
+            if current_name:
+                user.name  = current_name
+            if current_email:
+                user.email = current_email
+        if users:
             db.commit()
-        except Exception:
-            db.rollback()
+            print(f"[startup] Encrypted {len(users)} user rows.")
+    except Exception:
+        db.rollback()
+        traceback.print_exc()
+        print("[startup] encrypt_user_fields failed — login fallback will handle this.")
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

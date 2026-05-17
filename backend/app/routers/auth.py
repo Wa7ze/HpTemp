@@ -17,22 +17,35 @@ DOMAIN = "@alessa.com.sa"
 
 def _find_user(identifier: str, db: Session) -> models.User | None:
     """
-    Lookup rules (all via HMAC hash — no plaintext stored):
-    - Exact "Admin" → name_hash lookup
-    - Contains "@" → email_hash lookup
-    - No "@" → Python-side scan: match email username part (before @)
+    Lookup rules:
+    - Exact "Admin" → name_hash (fast), then Python-side fallback
+    - Contains "@" → email_hash (fast), then Python-side fallback
+    - No "@" → Python-side scan on email local-part
+    The fallback handles rows whose hashes haven't been set yet (first startup migration).
     """
     if identifier == "Admin":
-        return db.query(models.User).filter(
+        user = db.query(models.User).filter(
             models.User.name_hash == crypto.lookup_hash("Admin")
         ).first()
+        if user:
+            return user
+        # Fallback: scan all users (works for plaintext AND encrypted _name)
+        return next((u for u in db.query(models.User).all() if u.name == "Admin"), None)
 
     if "@" in identifier:
-        return db.query(models.User).filter(
+        user = db.query(models.User).filter(
             models.User.email_hash == crypto.lookup_hash(identifier)
         ).first()
+        if user:
+            return user
+        # Fallback
+        target = identifier.lower()
+        return next(
+            (u for u in db.query(models.User).all() if u.email and u.email.lower() == target),
+            None,
+        )
 
-    # No "@": treat as the local-part of the email (e.g. "mmatran" → mmatran@alessa.com.sa)
+    # No "@": match the local-part of the email (e.g. "mmatran" → mmatran@alessa.com.sa)
     target = identifier.lower()
     all_users = db.query(models.User).all()
     return next(
