@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Layout from '../components/Layout'
 import { Activity, Clock, UserMinus, RefreshCw } from 'lucide-react'
 import api from '../lib/api'
-import { format, formatDistanceToNow } from 'date-fns'
+import { format } from 'date-fns'
 
 interface SessionUser {
   id: number
@@ -22,29 +22,85 @@ const ROLE_STYLE: Record<string, string> = {
 }
 const roleStyle = (role: string) => ROLE_STYLE[role] ?? 'bg-surface-2 text-muted border border-border'
 
-const CUTOFF_MS = 8 * 3600 * 1000
+const ACTIVE_CUTOFF_MS = 2 * 3_600_000   // 2 hours → active
+const AUTO_REFRESH_MS  = 8 * 3_600_000   // 8 hours → auto-refresh
+
+/** Duration from loginStr to ref, formatted as "Xhr Ymin" */
+function formatDuration(loginStr: string, ref: Date): string {
+  const diff = Math.max(0, ref.getTime() - new Date(loginStr).getTime())
+  const h = Math.floor(diff / 3_600_000)
+  const m = Math.floor((diff % 3_600_000) / 60_000)
+  if (h > 0 && m > 0) return `${h}hr ${m}min`
+  if (h > 0) return `${h}hr`
+  return `${m}min`
+}
+
+/** How long ago `date` was, relative to right now (re-evaluated each render) */
+function sinceNow(date: Date): string {
+  const diff = Date.now() - date.getTime()
+  if (diff < 60_000) return 'just now'
+  const h = Math.floor(diff / 3_600_000)
+  const m = Math.floor((diff % 3_600_000) / 60_000)
+  if (h > 0 && m > 0) return `${h}hr ${m}min ago`
+  if (h > 0) return `${h}hr ago`
+  return `${m}min ago`
+}
 
 export default function Sessions() {
-  const [users, setUsers] = useState<SessionUser[]>([])
-  const [loading, setLoading] = useState(true)
+  const [users, setUsers]           = useState<SessionUser[]>([])
+  const [loading, setLoading]       = useState(true)
   const [lastRefresh, setLastRefresh] = useState(new Date())
+  const [, setTick]                 = useState(0)   // drives live "updated X ago" display
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = () => {
     setLoading(true)
     api.get<SessionUser[]>('/users')
-      .then(({ data }) => { setUsers(data); setLastRefresh(new Date()) })
+      .then(({ data }) => {
+        // Deduplicate by email — keep the record with the most recent last_login
+        // (prevents same person appearing in both active + inactive if they have
+        //  duplicate DB rows from an earlier migration issue)
+        const seen = new Map<string, SessionUser>()
+        for (const u of data) {
+          const key = u.email.toLowerCase()
+          const existing = seen.get(key)
+          if (
+            !existing ||
+            (u.last_login && (!existing.last_login || u.last_login > existing.last_login))
+          ) {
+            seen.set(key, u)
+          }
+        }
+        setUsers(Array.from(seen.values()))
+        setLastRefresh(new Date())
+      })
       .finally(() => setLoading(false))
+  }
+
+  const startAutoRefresh = () => {
+    if (intervalRef.current) clearInterval(intervalRef.current)
+    intervalRef.current = setInterval(load, AUTO_REFRESH_MS)
+  }
+
+  /** Manual refresh: fetch immediately + reset the 8-hour auto-refresh timer */
+  const handleRefresh = () => {
+    load()
+    startAutoRefresh()
   }
 
   useEffect(() => {
     load()
-    const id = setInterval(load, 60_000)
-    return () => clearInterval(id)
+    startAutoRefresh()
+    // Tick every minute so "updated X ago" stays live
+    const tickId = setInterval(() => setTick(t => t + 1), 60_000)
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current)
+      clearInterval(tickId)
+    }
   }, [])
 
-  const now = Date.now()
-  const cutoff = new Date(now - CUTOFF_MS)
-
+  // Active = logged in within the last 2 h AT THE TIME OF LAST REFRESH
+  const cutoff   = new Date(lastRefresh.getTime() - ACTIVE_CUTOFF_MS)
   const active   = users.filter(u => u.last_login && new Date(u.last_login) > cutoff)
   const inactive = users.filter(u => u.last_login && new Date(u.last_login) <= cutoff)
   const never    = users.filter(u => !u.last_login)
@@ -52,11 +108,9 @@ export default function Sessions() {
   const UserCard = ({ user, status }: { user: SessionUser; status: 'active' | 'inactive' | 'never' }) => (
     <div className="card p-4 flex items-center gap-3">
       <div className={`w-2 h-2 rounded-full shrink-0 ${
-        status === 'active'
-          ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
-          : status === 'inactive'
-          ? 'bg-stone-500'
-          : 'bg-red-500/60'
+        status === 'active'   ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
+        : status === 'inactive' ? 'bg-stone-500'
+        : 'bg-red-500/60'
       }`} />
       <div className="w-9 h-9 rounded-full bg-accent-gradient flex items-center justify-center shrink-0 shadow-glow-sm">
         <span className="text-white text-sm font-bold">{user.name.charAt(0).toUpperCase()}</span>
@@ -70,18 +124,27 @@ export default function Sessions() {
         </div>
         <p className="text-muted text-xs truncate">{user.email}</p>
       </div>
+
       <div className="text-right shrink-0">
         {user.last_login ? (
-          <div>
-            {status === 'active' && (
+          status === 'active' ? (
+            <div>
               <p className="text-xs font-medium text-emerald-400 mb-0.5">Online</p>
-            )}
-            <p className={`text-xs tabular-nums ${status === 'active' ? 'text-muted' : 'text-primary'}`}>
-              {status === 'active'
-                ? format(new Date(user.last_login), 'h:mm aa')
-                : format(new Date(user.last_login), 'MMM d · h:mm aa')}
-            </p>
-          </div>
+              <p className="text-xs text-muted tabular-nums">
+                {format(new Date(user.last_login), 'h:mm aa')}
+              </p>
+            </div>
+          ) : (
+            <div>
+              {/* Login time + frozen duration since last refresh */}
+              <p className="text-xs text-primary tabular-nums">
+                since {format(new Date(user.last_login), 'h:mm aa')}
+              </p>
+              <p className="text-[11px] text-muted tabular-nums">
+                {formatDuration(user.last_login, lastRefresh)}
+              </p>
+            </div>
+          )
         ) : (
           <span className="text-xs text-red-400/70">Never</span>
         )}
@@ -112,14 +175,31 @@ export default function Sessions() {
   )
 
   return (
-    <Layout title="Sessions" subtitle="User activity and login status · auto-refreshes every minute">
+    <Layout title="Sessions" subtitle="User activity and login status">
+
+      {/* Top bar: last-updated indicator + manual refresh button */}
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-1.5 text-muted text-xs">
+          <RefreshCw className="w-3 h-3" />
+          <span>Updated {sinceNow(lastRefresh)}</span>
+          <span className="opacity-40">· auto-refreshes every 8h</span>
+        </div>
+        <button
+          onClick={handleRefresh}
+          disabled={loading}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted hover:text-primary hover:border-accent/40 transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+          Refresh now
+        </button>
+      </div>
 
       {/* Summary strip */}
       <div className="grid grid-cols-3 gap-4 mb-7">
         <div className="card p-4 flex items-center gap-3">
           <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)] shrink-0" />
           <div>
-            <p className="text-muted text-xs">Active now</p>
+            <p className="text-muted text-xs">Active (last 2h)</p>
             <p className="text-primary font-bold text-2xl leading-none mt-0.5">{active.length}</p>
           </div>
         </div>
@@ -146,7 +226,7 @@ export default function Sessions() {
       ) : (
         <div className="space-y-8">
           <Section
-            title="Active — logged in within last 8h"
+            title="Active — logged in within last 2h"
             list={active}
             status="active"
             iconBg="bg-emerald-500/15 text-emerald-400"
@@ -168,11 +248,6 @@ export default function Sessions() {
           />
         </div>
       )}
-
-      <div className="flex items-center gap-1.5 text-muted text-xs mt-8 pt-4 border-t border-border">
-        <RefreshCw className="w-3 h-3" />
-        Last updated {formatDistanceToNow(lastRefresh, { addSuffix: true })}
-      </div>
     </Layout>
   )
 }

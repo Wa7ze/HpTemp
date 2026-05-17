@@ -20,8 +20,8 @@ def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_curren
     active = db.query(models.Device).filter(models.Device.cleared == False)
     laptops = active.filter(models.Device.has_laptop == True).count()
     desktops = active.filter(models.Device.has_pc == True).count()
-    # Active sessions: users who logged in within the last 8 hours (token lifetime)
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=8)
+    # Active sessions: users who logged in within the last 2 hours
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
     active_sessions = (db.query(models.User)
                          .filter(models.User.last_login >= cutoff)
                          .count())
