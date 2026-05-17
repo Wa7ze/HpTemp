@@ -52,13 +52,17 @@ def create_default_admin(db: Session):
             email="admin@company.com",
             role="Admin",
             hashed_password=hash_password("IT@@lE$$a", rounds=14),
+            must_change_password=False,
         ))
         db.commit()
         return
-    # Admin exists — ensure name and password are up to date
+    # Admin exists — ensure name, password, and must_change_password are up to date
     needs_commit = False
     if existing.name != "Admin":
         existing.name = "Admin"
+        needs_commit = True
+    if existing.must_change_password:
+        existing.must_change_password = False
         needs_commit = True
     try:
         cost = int(existing.hashed_password.split("$")[2])
@@ -119,5 +123,6 @@ def create_default_employee(db: Session):
             email="mmatran@alessa.com.sa",
             role="Employee",
             hashed_password=hash_password("M7600"),
+            must_change_password=False,
         ))
         db.commit()

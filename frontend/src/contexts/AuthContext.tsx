@@ -7,6 +7,7 @@ interface User {
   email: string
   role: string
   location: string | null
+  must_change_password: boolean
 }
 
 interface AuthContextType {
@@ -14,6 +15,7 @@ interface AuthContextType {
   token: string | null
   login: (email: string, password: string) => Promise<User>
   logout: () => void
+  setUser: (u: User) => void
   isAdmin: boolean
   isPrivileged: boolean  // can close tickets, see all tickets
   isEditor: boolean      // can edit tickets + set priority (Admin, IT Support)
@@ -59,11 +61,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('user')
   }
 
+  const setUserFn = (u: User) => {
+    setUser(u)
+    localStorage.setItem('user', JSON.stringify(u))
+  }
+
   const role = user?.role ?? ''
 
   return (
     <AuthContext.Provider value={{
-      user, token, login, logout,
+      user, token, login, logout, setUser: setUserFn,
       isAdmin:      role === 'Admin',
       isPrivileged: CLOSER_ROLES.has(role),
       isEditor:     EDITOR_ROLES.has(role),

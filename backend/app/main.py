@@ -49,6 +49,7 @@ def run_migrations():
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ext_num VARCHAR",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS name_hash VARCHAR",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_hash VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT TRUE",
     ]
     with engine.connect() as conn:
         for stmt in stmts:

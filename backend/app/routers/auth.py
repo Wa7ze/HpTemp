@@ -84,6 +84,7 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
             "email": user.email,
             "role": user.role,
             "location": user.location,
+            "must_change_password": user.must_change_password,
         },
     }
 

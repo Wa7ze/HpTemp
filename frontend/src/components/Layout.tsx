@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
-import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X, Bell } from 'lucide-react'
+import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X, Bell, ClipboardList } from 'lucide-react'
 
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string }
 
@@ -25,10 +25,11 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
 
   const navItems: { to: string; icon: any; label: string; badge?: number }[] = [
     ...(isAdmin ? [
-      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard'  },
-      { to: '/inventory', icon: Database,         label: 'Inventory'  },
-      { to: '/clearances',icon: UserX,            label: 'Clearances' },
-      { to: '/sessions',  icon: Activity,         label: 'Sessions'   },
+      { to: '/dashboard',    icon: LayoutDashboard, label: 'Dashboard'    },
+      { to: '/inventory',    icon: Database,         label: 'Inventory'    },
+      { to: '/clearances',   icon: UserX,            label: 'Clearances'   },
+      { to: '/sessions',     icon: Activity,         label: 'Sessions'     },
+      { to: '/info-updates', icon: ClipboardList,    label: 'Info Updates' },
     ] : []),
     { to: '/tickets', icon: TicketCheck, label: 'Tickets' },
     ...(pendingApprovals > 0 ? [{ to: '/approvals', icon: Bell, label: 'Approvals', badge: pendingApprovals }] : []),

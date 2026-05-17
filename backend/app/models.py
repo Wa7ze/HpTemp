@@ -22,6 +22,7 @@ class User(Base):
     role     = Column(String, default="Employee")
     location = Column(String)
     hashed_password = Column(String, nullable=False)
+    must_change_password = Column(Boolean, default=True, nullable=False, server_default='true')
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
     last_login  = Column(DateTime(timezone=True), nullable=True)
 
@@ -147,3 +148,18 @@ class TicketPhoto(Base):
     filename   = Column(String)
     photo_data = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserInfoLog(Base):
+    __tablename__ = "user_info_logs"
+    id             = Column(Integer, primary_key=True, index=True)
+    user_id        = Column(Integer, ForeignKey("users.id"), nullable=False)
+    changed_by_id  = Column(Integer, ForeignKey("users.id"), nullable=True)
+    field_name     = Column(String, nullable=False)
+    old_value      = Column(String, nullable=True)
+    new_value      = Column(String, nullable=True)
+    is_first_login = Column(Boolean, default=False)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+
+    user       = relationship("User", foreign_keys=[user_id])
+    changed_by = relationship("User", foreign_keys=[changed_by_id])

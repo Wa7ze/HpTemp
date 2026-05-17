@@ -34,6 +34,42 @@ class UserResponse(UserBase):
     id: int
     created_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
+    must_change_password: bool = True
+
+    class Config:
+        from_attributes = True
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class AdminSetPasswordRequest(BaseModel):
+    new_password: str
+    force_change: bool = False
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    email: Optional[str] = None
+    ext_num: Optional[str] = None
+    employee_num: Optional[str] = None
+    ip_address: Optional[str] = None
+    is_first_login: bool = False
+
+
+class UserInfoLogResponse(BaseModel):
+    id: int
+    user_id: int
+    changed_by_id: Optional[int] = None
+    field_name: str
+    old_value: Optional[str] = None
+    new_value: Optional[str] = None
+    is_first_login: bool = False
+    created_at: Optional[datetime] = None
+    user: Optional[UserResponse] = None
+    changed_by: Optional[UserResponse] = None
 
     class Config:
         from_attributes = True

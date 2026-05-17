@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { X, Loader2, Paperclip } from 'lucide-react'
+import { X, Loader2, Paperclip, Trash2, AlertTriangle } from 'lucide-react'
 import api from '../lib/api'
+import { useAuth } from '../contexts/AuthContext'
 
 interface Device {
   id: number
@@ -29,11 +30,17 @@ interface DeviceFormData {
   user_email: string; user_role: string
 }
 
-export default function EditDeviceModal({ device, onClose, onSaved }: { device: Device; onClose: () => void; onSaved: () => void }) {
+export default function EditDeviceModal({ device, onClose, onSaved, onDeleted }: {
+  device: Device; onClose: () => void; onSaved: () => void; onDeleted?: () => void
+}) {
+  const { isAdmin } = useAuth()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [photos, setPhotos] = useState<{ id: number; filename: string | null; photo_data: string }[]>([])
   const [uploading, setUploading] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const { register, handleSubmit } = useForm<DeviceFormData>({
     defaultValues: {
@@ -80,6 +87,17 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
   const handleDeletePhoto = async (id: number) => {
     await api.delete(`/devices/photos/${id}`)
     setPhotos(p => p.filter(ph => ph.id !== id))
+  }
+
+  const handleDelete = async () => {
+    if (!device.assigned_user) return
+    setDeleting(true); setDeleteError('')
+    try {
+      await api.delete(`/users/${device.assigned_user.id}`)
+      onDeleted?.()
+    } catch (e: any) {
+      setDeleteError(e.response?.data?.detail ?? 'Failed to delete user')
+    } finally { setDeleting(false) }
   }
 
   const onSubmit = async (data: DeviceFormData) => {
@@ -245,6 +263,37 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
               </div>
             )}
           </div>
+
+          {/* Delete user — admin only */}
+          {isAdmin && device.assigned_user && (
+            <div className="pt-2 border-t border-border">
+              {!confirmDelete ? (
+                <button type="button" onClick={() => setConfirmDelete(true)}
+                  className="flex items-center gap-1.5 text-xs text-red-400/70 hover:text-red-400 transition-colors">
+                  <Trash2 className="w-3.5 h-3.5" /> Delete User
+                </button>
+              ) : (
+                <div className="card p-3 border-red-500/20 bg-red-500/5 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <p className="text-xs text-red-300">
+                      This will permanently delete <strong>{device.assigned_user.name}</strong> and all their tickets. Their device will become unassigned.
+                    </p>
+                  </div>
+                  {deleteError && <p className="text-red-400 text-xs">{deleteError}</p>}
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setConfirmDelete(false)}
+                      className="btn-ghost text-xs px-3 py-1.5 border border-border flex-1">Cancel</button>
+                    <button type="button" onClick={handleDelete} disabled={deleting}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 border border-red-500/30 text-xs transition-colors disabled:opacity-50">
+                      {deleting && <Loader2 className="w-3 h-3 animate-spin" />}
+                      {deleting ? 'Deleting…' : 'Confirm Delete'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-ghost flex-1 border border-border">Cancel</button>

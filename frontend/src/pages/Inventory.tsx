@@ -6,9 +6,10 @@ import ClearDeviceModal from '../components/ClearDeviceModal'
 import UploadZone from '../components/UploadZone'
 import {
   Search, Plus, Pencil, Trash2, Laptop, Monitor, ServerCrash, X,
-  ChevronDown, ZoomIn, ZoomOut, Upload, Table2, FileImage,
+  ChevronDown, ZoomIn, ZoomOut, Upload, Table2, FileImage, KeyRound, Loader2, Eye, EyeOff,
 } from 'lucide-react'
 import api from '../lib/api'
+import { useAuth } from '../contexts/AuthContext'
 
 interface Device {
   id: number
@@ -29,8 +30,18 @@ interface Device {
   cleared: boolean
   created_at: string | null
   photo_count: number
-  assigned_user: { id: number; name: string; email: string; location: string | null } | null
+  assigned_user: { id: number; name: string; email: string; role?: string; location: string | null } | null
 }
+
+const ROLE_BADGE: Record<string, string> = {
+  'Admin':      'bg-violet-500/15 text-violet-400 border border-violet-500/25',
+  'IT Support': 'bg-blue-500/15 text-blue-400 border border-blue-500/25',
+  'Network':    'bg-cyan-500/15 text-cyan-400 border border-cyan-500/25',
+  'Odoo':       'bg-amber-500/15 text-amber-400 border border-amber-500/25',
+  'ERP':        'bg-yellow-500/15 text-yellow-400 border border-yellow-500/25',
+  'Employee':   'bg-surface-2 text-muted border border-border',
+}
+const roleBadge = (role?: string) => ROLE_BADGE[role ?? ''] ?? 'bg-surface-2 text-muted border border-border'
 
 interface Options { sites: string[]; locations: string[]; brands: string[]; os: string[] }
 
@@ -52,6 +63,7 @@ function locationRank(loc: string | null): number {
 }
 
 export default function Inventory() {
+  const { isAdmin } = useAuth()
   const [page, setPage] = useState<'records' | 'import'>('records')
   const [devices, setDevices] = useState<Device[]>([])
   const [options, setOptions] = useState<Options>({ sites: [], locations: [], brands: [], os: [] })
@@ -71,6 +83,7 @@ export default function Inventory() {
   const [clearing, setClearing] = useState<Device | null>(null)
   const [showAdd, setShowAdd] = useState(false)
   const [viewingDocs, setViewingDocs] = useState<Device | null>(null)
+  const [keyDevice, setKeyDevice] = useState<Device | null>(null)
 
   const tableScrollRef = useRef<HTMLDivElement>(null)
 
@@ -174,7 +187,7 @@ export default function Inventory() {
 
   const thBase = 'sticky top-0 z-20 bg-surface-2 border-b border-border text-muted text-xs font-medium uppercase tracking-wide'
   const showSiteCol = !selectedSite && siteTabs.length > 1
-  const colCount = showSiteCol ? 15 : 14
+  const colCount = showSiteCol ? 17 : 16
   const countFor = (site: string) => devices.filter(d => d.site === site).length
 
   return (
@@ -312,7 +325,8 @@ export default function Inventory() {
               <table className="w-full text-sm whitespace-nowrap" style={{ zoom: zoom / 100 }}>
                 <thead>
                   <tr>
-                    <th className={`${thBase} sticky left-0 z-30 text-left px-4 py-3`}>Employee</th>
+                    <th className={`${thBase} text-left px-3 py-3`}>Type</th>
+                    <th className={`${thBase} sticky left-0 z-30 text-left px-4 py-3`}>Name</th>
                     {showSiteCol && <th className={`${thBase} text-left px-4 py-3`}>Site</th>}
                     <th className={`${thBase} text-left px-4 py-3`}>Dept.</th>
                     <th className={`${thBase} text-left px-4 py-3`}>Emp. No.</th>
@@ -346,6 +360,13 @@ export default function Inventory() {
                     </td></tr>
                   ) : filtered.map(d => (
                     <tr key={d.id} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group">
+                      <td className="px-3 py-3">
+                        {d.assigned_user?.role ? (
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${roleBadge(d.assigned_user.role)}`}>
+                            {d.assigned_user.role}
+                          </span>
+                        ) : <span className="text-muted-2">—</span>}
+                      </td>
                       <td className="sticky left-0 z-10 bg-surface group-hover:bg-surface-2 px-4 py-3">
                         <p className="text-primary font-medium">{d.assigned_user?.name ?? '—'}</p>
                         <p className="text-muted text-xs">{d.assigned_user?.email ?? ''}</p>
@@ -377,20 +398,26 @@ export default function Inventory() {
                         {d.screen_count > 0 ? d.screen_count : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           {d.photo_count > 0 && (
                             <button onClick={() => setViewingDocs(d)}
                               className="p-1.5 rounded-lg hover:bg-accent/15 hover:text-accent text-accent/60 transition-colors" title={`${d.photo_count} document${d.photo_count > 1 ? 's' : ''}`}>
                               <FileImage className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => setEditing(d)}
-                              className="p-1.5 rounded-lg hover:bg-accent/15 hover:text-accent text-muted transition-colors" title="Edit">
-                              <Pencil className="w-3.5 h-3.5" />
+                              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-2 hover:border-accent/40 hover:text-accent text-muted transition-colors text-xs" title="Edit">
+                              <Pencil className="w-3 h-3" /> Edit
                             </button>
+                            {isAdmin && d.assigned_user && (
+                              <button onClick={() => setKeyDevice(d)}
+                                className="flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface-2 hover:border-amber-500/40 hover:text-amber-400 text-muted transition-colors text-xs" title="Change password">
+                                <KeyRound className="w-3 h-3" />
+                              </button>
+                            )}
                             <button onClick={() => setClearing(d)}
-                              className="p-1.5 rounded-lg hover:bg-red-500/15 hover:text-red-400 text-muted transition-colors" title="Move to clearances">
+                              className="p-1 rounded-lg hover:bg-red-500/15 hover:text-red-400 text-muted transition-colors" title="Move to clearances">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
@@ -410,12 +437,96 @@ export default function Inventory() {
       )}
 
       {showAdd  && <AddDeviceModal  onClose={() => setShowAdd(false)}  onSaved={onSaved} />}
-      {editing  && <EditDeviceModal device={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
+      {editing  && <EditDeviceModal device={editing} onClose={() => setEditing(null)} onSaved={onSaved}
+                     onDeleted={() => { setEditing(null); loadDevices(); loadOptions() }} />}
       {clearing && <ClearDeviceModal deviceId={clearing.id} employeeName={clearing.assigned_user?.name ?? 'Unknown'}
                      onClose={() => setClearing(null)} onCleared={onSaved} />}
       {viewingDocs && <DocViewerModal device={viewingDocs} onClose={() => setViewingDocs(null)} />}
+      {keyDevice?.assigned_user && (
+        <SetPasswordModal
+          userId={keyDevice.assigned_user.id}
+          userName={keyDevice.assigned_user.name}
+          onClose={() => setKeyDevice(null)}
+        />
+      )}
       </div>
     </Layout>
+  )
+}
+
+// ── Set password modal (admin) ────────────────────────────────────────────────
+function SetPasswordModal({ userId, userName, onClose }: { userId: number; userName: string; onClose: () => void }) {
+  const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  const [forceChange, setForceChange] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (password.length < 6) { setError('Password must be at least 6 characters'); return }
+    setLoading(true); setError('')
+    try {
+      await api.patch(`/users/${userId}/set-password`, { new_password: password, force_change: forceChange })
+      setDone(true)
+    } catch (e: any) {
+      setError(e.response?.data?.detail ?? 'Failed')
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <div className="card w-full max-w-sm p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-base font-semibold text-primary">Change Password</h2>
+            <p className="text-muted text-xs mt-0.5">{userName}</p>
+          </div>
+          <button onClick={onClose} className="btn-ghost p-1.5"><X className="w-5 h-5" /></button>
+        </div>
+
+        {done ? (
+          <div className="text-center py-4">
+            <p className="text-emerald-400 font-medium mb-3">Password updated successfully</p>
+            <button onClick={onClose} className="btn-primary px-6">Done</button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && <p className="text-red-400 text-sm">{error}</p>}
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">New Password</label>
+              <div className="relative">
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  className="input text-sm pr-9 w-full"
+                  placeholder="At least 6 characters"
+                  required
+                />
+                <button type="button" onClick={() => setShowPw(v => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-primary">
+                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={forceChange} onChange={e => setForceChange(e.target.checked)}
+                className="accent-[#FF9550] w-4 h-4" />
+              <span className="text-sm text-primary">Force user to change password on next login</span>
+            </label>
+            <div className="flex gap-3 pt-1">
+              <button type="button" onClick={onClose} className="btn-ghost flex-1 border border-border">Cancel</button>
+              <button type="submit" disabled={loading} className="btn-primary flex-1 flex items-center justify-center gap-2">
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                {loading ? 'Saving…' : 'Set Password'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
   )
 }
 
