@@ -60,23 +60,30 @@ def run_migrations():
 
 
 def encrypt_user_fields(db):
-    """One-time migration: encrypt name/email for rows that still have plaintext or missing hashes."""
+    """Encrypt plaintext rows and re-encrypt rows whose token was written with
+    an old key (e.g. data encrypted with SECRET_KEY before FIELD_KEY was added)."""
     from sqlalchemy import or_
+    from . import crypto
     import traceback
     try:
-        users = db.query(models.User).filter(
-            or_(models.User.email_hash.is_(None), models.User.name_hash.is_(None))
-        ).all()
-        for user in users:
-            current_name  = user.name
+        all_users = db.query(models.User).all()
+        to_process = [
+            u for u in all_users
+            if not u.email_hash
+            or not u.name_hash
+            or crypto.needs_reencrypt(u._email or "")
+            or crypto.needs_reencrypt(u._name or "")
+        ]
+        for user in to_process:
+            current_name  = user.name   # safe_decrypt (tries all keys)
             current_email = user.email
             if current_name:
-                user.name  = current_name
+                user.name  = current_name   # re-encrypts with primary key
             if current_email:
                 user.email = current_email
-        if users:
+        if to_process:
             db.commit()
-            print(f"[startup] Encrypted {len(users)} user rows.")
+            print(f"[startup] (Re-)encrypted {len(to_process)} user rows.")
     except Exception:
         db.rollback()
         traceback.print_exc()
