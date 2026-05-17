@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
-import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X } from 'lucide-react'
+import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X, Bell } from 'lucide-react'
 
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string }
 
@@ -11,10 +11,19 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
   const direction = useNavDirection()
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [pendingApprovals, setPendingApprovals] = useState(0)
+
+  useEffect(() => {
+    import('../lib/api').then(({ default: api }) => {
+      api.get('/tickets/approvals/my')
+        .then(({ data }) => setPendingApprovals(Array.isArray(data) ? data.length : 0))
+        .catch(() => {})
+    })
+  }, [])
 
   const handleLogout = () => { logout(); window.location.href = '/login' }
 
-  const navItems = [
+  const navItems: { to: string; icon: any; label: string; badge?: number }[] = [
     ...(isAdmin ? [
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard'  },
       { to: '/inventory', icon: Database,         label: 'Inventory'  },
@@ -22,6 +31,7 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
       { to: '/sessions',  icon: Activity,         label: 'Sessions'   },
     ] : []),
     { to: '/tickets', icon: TicketCheck, label: 'Tickets' },
+    ...(pendingApprovals > 0 ? [{ to: '/approvals', icon: Bell, label: 'Approvals', badge: pendingApprovals }] : []),
   ]
 
   return (
@@ -68,7 +78,7 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
 
         {/* Nav links */}
         <nav className="flex-1 px-2 py-3 space-y-0.5">
-          {navItems.map(({ to, icon: Icon, label }) => (
+          {navItems.map(({ to, icon: Icon, label, badge }) => (
             <NavLink key={to} to={to}
               onClick={() => setMenuOpen(false)}
               className={({ isActive }) =>
@@ -82,7 +92,12 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
                 <>
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-accent' : ''}`} />
                   <span className="flex-1">{label}</span>
-                  {isActive && <ChevronRight className="w-3 h-3 text-accent/70" />}
+                  {badge != null && badge > 0 && (
+                    <span className="w-4 h-4 rounded-full bg-accent text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                      {badge > 9 ? '9+' : badge}
+                    </span>
+                  )}
+                  {isActive && !(badge != null && badge > 0) && <ChevronRight className="w-3 h-3 text-accent/70" />}
                 </>
               )}
             </NavLink>

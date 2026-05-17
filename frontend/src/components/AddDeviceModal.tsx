@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { X, Loader2 } from 'lucide-react'
+import { X, Loader2, Paperclip } from 'lucide-react'
 import api from '../lib/api'
 
-interface FormData {
+interface DeviceFormData {
   employee_name: string
   location: string
   device_name: string
@@ -20,14 +20,15 @@ interface FormData {
 export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
+  const [photos, setPhotos] = useState<File[]>([])
+  const { register, handleSubmit, formState: { errors } } = useForm<DeviceFormData>({
     defaultValues: { has_laptop: false, has_pc: false, screen_count: 0 },
   })
 
-  const onSubmit = async (data: FormData) => {
+  const onSubmit = async (data: DeviceFormData) => {
     setLoading(true); setError('')
     try {
-      await api.post('/devices', {
+      const res = await api.post<{ id: number }>('/devices', {
         ...data,
         screen_count: Number(data.screen_count) || 0,
         location:      data.location      || null,
@@ -38,6 +39,14 @@ export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => vo
         lp_os:         data.lp_os         || null,
         pc_os:         data.pc_os         || null,
       })
+      // Upload photos if any
+      for (const file of photos) {
+        const fd = new FormData()
+        fd.append('file', file)
+        await api.post(`/devices/${res.data.id}/photos`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      }
       onSaved(); onClose()
     } catch (e: any) {
       setError(e.response?.data?.detail ?? 'Failed to create record')
@@ -112,6 +121,35 @@ export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => vo
                 <input {...register('pc_os')} placeholder="Windows-10" className="input text-xs py-1.5" />
               </div>
             </div>
+          </div>
+
+          {/* Document attachments */}
+          <div>
+            <label className="block text-xs font-medium text-muted mb-1.5">
+              Signed Documents / Photos <span className="text-muted font-normal">(optional)</span>
+            </label>
+            <label className="flex items-center gap-2 px-4 py-3 border border-dashed border-border rounded-xl text-muted text-xs cursor-pointer hover:border-accent/40 hover:text-accent/80 transition-colors">
+              <Paperclip className="w-4 h-4" />
+              {photos.length === 0 ? 'Click to attach files…' : `${photos.length} file${photos.length > 1 ? 's' : ''} selected`}
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf"
+                className="hidden"
+                onChange={e => setPhotos(Array.from(e.target.files ?? []))}
+              />
+            </label>
+            {photos.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {photos.map((f, i) => (
+                  <div key={i} className="flex items-center gap-2 text-xs text-muted">
+                    <span className="flex-1 truncate">{f.name}</span>
+                    <button type="button" onClick={() => setPhotos(p => p.filter((_, j) => j !== i))}
+                      className="text-muted-2 hover:text-red-400 transition-colors">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex gap-3 pt-2">

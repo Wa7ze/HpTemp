@@ -1,13 +1,14 @@
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from ..database import get_db
-from .. import models, schemas
+from .. import models, schemas, crypto
 from ..auth import hash_password
 from .auth import get_current_user_dep, require_admin
 import re
+import base64
 
 router = APIRouter()
 
@@ -74,7 +75,7 @@ def get_devices(
     if site:
         q = q.filter(models.Device.site == site)
     if search:
-        q = q.join(models.User, isouter=True).filter(or_(
+        q = q.filter(or_(
             models.Device.device_name.ilike(f"%{search}%"),
             models.Device.brand.ilike(f"%{search}%"),
             models.Device.model.ilike(f"%{search}%"),
@@ -83,7 +84,6 @@ def get_devices(
             models.Device.ext_num.ilike(f"%{search}%"),
             models.Device.employee_num.ilike(f"%{search}%"),
             models.Device.ip_address.ilike(f"%{search}%"),
-            models.User.name.ilike(f"%{search}%"),
         ))
     if location:
         q = q.filter(models.Device.location == location)
@@ -101,7 +101,36 @@ def get_devices(
     elif dtype == "both":
         q = q.filter(models.Device.has_laptop == True, models.Device.has_pc == True)
 
-    return q.all()
+    devices = q.all()
+
+    # Python-side name search (name is encrypted — can't use SQL LIKE)
+    if search:
+        search_lower = search.lower()
+        matched_uids = {
+            u.id for u in db.query(models.User).all()
+            if u.name and search_lower in u.name.lower()
+        }
+        if matched_uids:
+            found_ids = {d.id for d in devices}
+            extra_q = (db.query(models.Device)
+                         .options(joinedload(models.Device.assigned_user))
+                         .filter(models.Device.cleared == False,
+                                 models.Device.assigned_user_id.in_(matched_uids)))
+            if found_ids:
+                extra_q = extra_q.filter(~models.Device.id.in_(found_ids))
+            devices = list(devices) + extra_q.all()
+
+    if devices:
+        device_ids = [d.id for d in devices]
+        counts = dict(
+            db.query(models.DevicePhoto.device_id, func.count(models.DevicePhoto.id))
+            .filter(models.DevicePhoto.device_id.in_(device_ids))
+            .group_by(models.DevicePhoto.device_id)
+            .all()
+        )
+        for d in devices:
+            d.photo_count = counts.get(d.id, 0)
+    return devices
 
 
 # ── Clearances list ───────────────────────────────────────────────────────────
@@ -134,7 +163,8 @@ def create_device(
     _: models.User = Depends(require_admin),
 ):
     name = " ".join(data.employee_name.strip().split()).title()
-    user = db.query(models.User).filter(models.User.name.ilike(name)).first()
+    all_users = db.query(models.User).all()
+    user = next((u for u in all_users if u.name and u.name.lower() == name.lower()), None)
     if not user:
         parts = name.split()
         first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
@@ -142,7 +172,7 @@ def create_device(
         base = first_initial + last_name
         email = f"{base}@alessa.com.sa"
         suffix = 1
-        while db.query(models.User).filter(models.User.email == email).first():
+        while db.query(models.User).filter(models.User.email_hash == crypto.lookup_hash(email)).first():
             email = f"{base}{suffix}@alessa.com.sa"
             suffix += 1
         user = models.User(name=name, email=email, role="Employee",
@@ -235,3 +265,44 @@ def restore_device(
     db.commit()
     db.refresh(device)
     return device
+
+
+@router.post("/{device_id}/photos", response_model=schemas.DevicePhotoResponse)
+async def upload_photo(
+    device_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    if file.size and file.size > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
+    content = await file.read()
+    mime = file.content_type or "application/octet-stream"
+    data_url = f"data:{mime};base64,{base64.b64encode(content).decode()}"
+    photo = models.DevicePhoto(device_id=device_id, filename=file.filename, photo_data=data_url)
+    db.add(photo)
+    db.commit()
+    db.refresh(photo)
+    return photo
+
+
+@router.get("/{device_id}/photos", response_model=list[schemas.DevicePhotoResponse])
+def get_photos(
+    device_id: int,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    return db.query(models.DevicePhoto).filter(models.DevicePhoto.device_id == device_id).order_by(models.DevicePhoto.created_at).all()
+
+
+@router.delete("/photos/{photo_id}", status_code=204)
+def delete_photo(
+    photo_id: int,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_admin),
+):
+    photo = db.query(models.DevicePhoto).filter(models.DevicePhoto.id == photo_id).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    db.delete(photo)
+    db.commit()

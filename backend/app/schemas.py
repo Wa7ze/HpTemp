@@ -27,6 +27,7 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
     email: Optional[str] = None
+    role: Optional[str] = None
 
 
 class UserResponse(UserBase):
@@ -62,6 +63,7 @@ class DeviceResponse(BaseModel):
     cleared_at: Optional[datetime] = None
     clearance_notes: Optional[str] = None
     created_at: Optional[datetime] = None
+    photo_count: int = 0
 
     class Config:
         from_attributes = True
@@ -111,6 +113,11 @@ class TicketCreate(BaseModel):
     description: str
     department: Optional[str] = None   # manual override; None = auto-route by keyword
     priority: Optional[str] = None     # only honoured for EDITOR_ROLES
+    approval_required: bool = False
+    approval_requested_from_id: Optional[int] = None
+    phone_number: Optional[str] = None
+    employee_number: Optional[str] = None
+    ext_num: Optional[str] = None
 
 
 class TicketUpdate(BaseModel):
@@ -119,6 +126,11 @@ class TicketUpdate(BaseModel):
     assigned_to: Optional[str] = None
     priority: Optional[str] = None
     resolution_notes: Optional[str] = None
+    approval_required: Optional[bool] = None
+    approval_requested_from_id: Optional[int] = None
+    phone_number: Optional[str] = None
+    employee_number: Optional[str] = None
+    ext_num: Optional[str] = None
 
 
 class TicketClose(BaseModel):
@@ -139,6 +151,42 @@ class TicketResponse(BaseModel):
     updated_at: Optional[datetime] = None
     creator: Optional[UserResponse] = None
     closer:  Optional[UserResponse] = None
+    approval_required: bool = False
+    approval_requested_from_id: Optional[int] = None
+    approval_status: Optional[str] = None
+    approval_resolved_by_id: Optional[int] = None
+    approval_resolved_at: Optional[datetime] = None
+    approver: Optional[UserResponse] = None
+    approval_resolver: Optional[UserResponse] = None
+    phone_number: Optional[str] = None
+    employee_number: Optional[str] = None
+    ext_num: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class TicketApprovalAction(BaseModel):
+    action: str   # 'approve' or 'reject'
+
+
+class DevicePhotoResponse(BaseModel):
+    id: int
+    device_id: int
+    filename: Optional[str] = None
+    photo_data: str
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class TicketPhotoResponse(BaseModel):
+    id: int
+    ticket_id: int
+    filename: Optional[str] = None
+    photo_data: str
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

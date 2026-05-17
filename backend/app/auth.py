@@ -14,8 +14,8 @@ ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
 
 
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+def hash_password(password: str, rounds: int = 12) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=rounds)).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
@@ -41,44 +41,41 @@ def get_current_user(token: str, db: Session) -> Optional[models.User]:
 
 
 def create_default_admin(db: Session):
-    existing = db.query(models.User).filter(models.User.email == "admin@company.com").first()
+    from . import crypto
+    admin_name_hash = crypto.lookup_hash("Admin")
+    existing = db.query(models.User).filter(models.User.name_hash == admin_name_hash).first()
+    if not existing:
+        # Fallback: any Admin-role user (first-ever startup before hashes exist)
+        existing = db.query(models.User).filter(models.User.role == "Admin").first()
     if not existing:
         db.add(models.User(
             name="Admin",
             email="admin@company.com",
             role="Admin",
-            hashed_password=hash_password("IT@@lE$$a"),
+            hashed_password=hash_password("IT@@lE$$a", rounds=14),
         ))
         db.commit()
     elif existing.name == "Administrator":
         existing.name = "Admin"
-        existing.hashed_password = hash_password("IT@@lE$$a")
+        existing.hashed_password = hash_password("IT@@lE$$a", rounds=14)
         db.commit()
 
 
 def migrate_email_to_alessa(db: Session):
     """Rewrite legacy @company.com employee emails to firstletter+lastname@alessa.com.sa.
-    Uses only 2 DB queries — all conflict resolution happens in Python memory."""
+    Name/email are decrypted transparently via hybrid_property — all conflict resolution
+    happens in Python memory."""
     import re
     try:
-        to_migrate = (
-            db.query(models.User)
-              .filter(models.User.email.like("%@company.com"), models.User.role != "Admin")
-              .all()
-        )
+        all_users = db.query(models.User).filter(models.User.role != "Admin").all()
+        to_migrate = [u for u in all_users if u.email and u.email.endswith("@company.com")]
         if not to_migrate:
             return
 
-        # Snapshot all existing @alessa emails so we never collide
-        taken: set[str] = {
-            r[0] for r in
-            db.query(models.User.email)
-              .filter(models.User.email.like("%@alessa.com.sa"))
-              .all()
-        }
+        taken: set[str] = {u.email for u in all_users if u.email and u.email.endswith("@alessa.com.sa")}
 
         for user in to_migrate:
-            parts = user.name.split()
+            parts = user.name.split() if user.name else []
             if not parts:
                 continue
             first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
@@ -94,15 +91,17 @@ def migrate_email_to_alessa(db: Session):
                 suffix += 1
 
             user.email = email
-            taken.add(email)   # reserve it for subsequent iterations
+            taken.add(email)
 
         db.commit()
     except Exception:
-        db.rollback()   # don't block startup if something goes wrong
+        db.rollback()
 
 
 def create_default_employee(db: Session):
-    existing = db.query(models.User).filter(models.User.email == "mmatran@alessa.com.sa").first()
+    from . import crypto
+    email_hash = crypto.lookup_hash("mmatran@alessa.com.sa")
+    existing = db.query(models.User).filter(models.User.email_hash == email_hash).first()
     if not existing:
         db.add(models.User(
             name="Mazen Matran",

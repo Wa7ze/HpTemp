@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Layout from '../components/Layout'
 import { Activity, Clock, UserMinus, RefreshCw } from 'lucide-react'
 import api from '../lib/api'
-import { formatDistanceToNow } from 'date-fns'
+import { format, formatDistanceToNow } from 'date-fns'
 
 interface SessionUser {
   id: number
@@ -71,12 +71,17 @@ export default function Sessions() {
         <p className="text-muted text-xs truncate">{user.email}</p>
       </div>
       <div className="text-right shrink-0">
-        {status === 'active' ? (
-          <span className="text-xs font-medium text-emerald-400">Online</span>
-        ) : status === 'inactive' && user.last_login ? (
-          <span className="text-xs text-muted">
-            {formatDistanceToNow(new Date(user.last_login), { addSuffix: true })}
-          </span>
+        {user.last_login ? (
+          <div>
+            {status === 'active' && (
+              <p className="text-xs font-medium text-emerald-400 mb-0.5">Online</p>
+            )}
+            <p className={`text-xs tabular-nums ${status === 'active' ? 'text-muted' : 'text-primary'}`}>
+              {status === 'active'
+                ? format(new Date(user.last_login), 'h:mm aa')
+                : format(new Date(user.last_login), 'MMM d · h:mm aa')}
+            </p>
+          </div>
         ) : (
           <span className="text-xs text-red-400/70">Never</span>
         )}

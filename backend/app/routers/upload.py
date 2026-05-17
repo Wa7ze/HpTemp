@@ -4,7 +4,7 @@ import pandas as pd
 import io
 import re
 from ..database import get_db
-from .. import models, schemas
+from .. import models, schemas, crypto
 from ..auth import hash_password
 from .auth import require_admin
 
@@ -315,9 +315,14 @@ async def upload_excel(
     devices_updated = 0
 
     try:
+        # Pre-load all users once — Python-side lookup (name/email are encrypted)
+        all_db_users = db.query(models.User).all()
+        user_by_name = {u.name.lower(): u for u in all_db_users if u.name}
+        existing_email_hashes = {u.email_hash for u in all_db_users if u.email_hash}
+
         for name, data in merged.items():
             # ── User ──
-            user = db.query(models.User).filter(models.User.name.ilike(name)).first()
+            user = user_by_name.get(name.lower())
             if not user:
                 parts = name.split()
                 first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
@@ -325,9 +330,10 @@ async def upload_excel(
                 base = first_initial + last_name
                 email = f"{base}@alessa.com.sa"
                 suffix = 1
-                while db.query(models.User).filter(models.User.email == email).first():
+                while crypto.lookup_hash(email) in existing_email_hashes:
                     email = f"{base}{suffix}@alessa.com.sa"
                     suffix += 1
+                existing_email_hashes.add(crypto.lookup_hash(email))
                 user = models.User(
                     name=name, email=email, role="Employee",
                     location=data.get("location"),

@@ -39,6 +39,16 @@ def run_migrations():
         "ALTER TABLE devices ADD COLUMN IF NOT EXISTS ip_address VARCHAR",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ",
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Normal'",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approval_required BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approval_requested_from_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approval_status VARCHAR",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approval_resolved_by_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approval_resolved_at TIMESTAMPTZ",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS phone_number VARCHAR",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS employee_number VARCHAR",
+        "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ext_num VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS name_hash VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_hash VARCHAR",
     ]
     with engine.connect() as conn:
         for stmt in stmts:
@@ -47,6 +57,26 @@ def run_migrations():
             except Exception:
                 pass
         conn.commit()
+
+
+def encrypt_user_fields(db):
+    """One-time migration: encrypt name/email for rows that still have plaintext or missing hashes."""
+    from sqlalchemy import or_
+    users = db.query(models.User).filter(
+        or_(models.User.email_hash.is_(None), models.User.name_hash.is_(None))
+    ).all()
+    for user in users:
+        current_name  = user.name
+        current_email = user.email
+        if current_name:
+            user.name  = current_name
+        if current_email:
+            user.email = current_email
+    if users:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -81,6 +111,7 @@ def startup_event():
     run_migrations()
     db = SessionLocal()
     try:
+        encrypt_user_fields(db)
         create_default_admin(db)
         migrate_email_to_alessa(db)
         create_default_employee(db)

@@ -96,11 +96,14 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* ── Closed Tickets ─────────────────────────────────────────────────── */}
-        <div className="card p-6 flex flex-col">
+        {/* ── Closed Tickets — clickable → analysis ──────────────────────────── */}
+        <button
+          onClick={() => navigate('/tickets', { state: { view: 'analysis' } })}
+          className="card p-6 flex flex-col text-left w-full group hover:border-emerald-500/30 transition-all cursor-pointer"
+        >
           <div className="flex items-start justify-between mb-3">
             <p className="text-muted text-xs font-medium uppercase tracking-wide">Closed Tickets</p>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/20 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/20 group-hover:border-emerald-500/40 group-hover:bg-emerald-500/20 flex items-center justify-center shrink-0 transition-all">
               <TicketCheck className="w-5 h-5 text-emerald-400" />
             </div>
           </div>
@@ -109,11 +112,12 @@ export default function Dashboard() {
           <p className="text-muted text-sm mt-2">resolved issues</p>
 
           <div className="mt-auto pt-6">
-            <div className="p-3 rounded-xl bg-emerald-500/8 border border-emerald-500/15 text-xs text-emerald-400/80">
-              Tickets closed across IT Support, Network and Odoo departments
+            <div className="flex items-center gap-1.5 text-xs text-emerald-400/80 group-hover:text-emerald-400 transition-colors font-medium">
+              View analysis
+              <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
             </div>
           </div>
-        </div>
+        </button>
 
         {/* ── Active Sessions — clickable ─────────────────────────────────────── */}
         <button

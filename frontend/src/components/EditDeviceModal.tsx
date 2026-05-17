@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { X, Loader2 } from 'lucide-react'
+import { X, Loader2, Paperclip } from 'lucide-react'
 import api from '../lib/api'
 
 interface Device {
@@ -18,21 +18,24 @@ interface Device {
   ext_num: string | null
   employee_num: string | null
   ip_address: string | null
-  assigned_user: { id: number; name: string; email: string } | null
+  assigned_user: { id: number; name: string; email: string; role?: string } | null
 }
 
-interface FormData {
+interface DeviceFormData {
   location: string; device_name: string; brand: string; model: string
   serial_number: string; has_laptop: boolean; has_pc: boolean
   lp_os: string; pc_os: string; screen_count: number
   ext_num: string; employee_num: string; ip_address: string
-  user_email: string
+  user_email: string; user_role: string
 }
 
 export default function EditDeviceModal({ device, onClose, onSaved }: { device: Device; onClose: () => void; onSaved: () => void }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const { register, handleSubmit } = useForm<FormData>({
+  const [photos, setPhotos] = useState<{ id: number; filename: string | null; photo_data: string }[]>([])
+  const [uploading, setUploading] = useState(false)
+
+  const { register, handleSubmit } = useForm<DeviceFormData>({
     defaultValues: {
       location:      device.location      ?? '',
       device_name:   device.device_name   ?? '',
@@ -48,10 +51,38 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
       employee_num:  device.employee_num  ?? '',
       ip_address:    device.ip_address    ?? '',
       user_email:    device.assigned_user?.email ?? '',
+      user_role:     device.assigned_user?.role  ?? 'Employee',
     },
   })
 
-  const onSubmit = async (data: FormData) => {
+  useEffect(() => {
+    api.get<typeof photos>(`/devices/${device.id}/photos`)
+      .then(({ data }) => setPhotos(data))
+      .catch(() => {})
+  }, [device.id])
+
+  const handleAddPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    if (!files.length) return
+    setUploading(true)
+    try {
+      for (const file of files) {
+        const fd = new FormData()
+        fd.append('file', file)
+        const { data } = await api.post(`/devices/${device.id}/photos`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        setPhotos(p => [...p, data])
+      }
+    } finally { setUploading(false) }
+  }
+
+  const handleDeletePhoto = async (id: number) => {
+    await api.delete(`/devices/photos/${id}`)
+    setPhotos(p => p.filter(ph => ph.id !== id))
+  }
+
+  const onSubmit = async (data: DeviceFormData) => {
     setLoading(true); setError('')
     try {
       await api.patch(`/devices/${device.id}`, {
@@ -72,6 +103,11 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
       const newEmail = data.user_email.trim()
       if (device.assigned_user && newEmail && newEmail !== device.assigned_user.email) {
         await api.patch(`/users/${device.assigned_user.id}`, { email: newEmail })
+      }
+      // Update role separately if changed and user exists
+      const newRole = data.user_role.trim()
+      if (device.assigned_user && newRole && newRole !== device.assigned_user.role) {
+        await api.patch(`/users/${device.assigned_user.id}`, { role: newRole })
       }
       onSaved(); onClose()
     } catch (e: any) {
@@ -98,6 +134,20 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
             <div>
               <label className="block text-xs font-medium text-muted mb-1">Employee Email</label>
               <input {...register('user_email')} type="email" placeholder="email@alessa.com.sa" className="input text-sm" />
+            </div>
+          )}
+
+          {/* User Type (role) */}
+          {device.assigned_user && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">User Type</label>
+              <select {...register('user_role')} className="input text-sm">
+                <option value="Employee">Employee</option>
+                <option value="IT Support">IT Support</option>
+                <option value="Network">Network</option>
+                <option value="Odoo">Odoo</option>
+                <option value="ERP">ERP</option>
+              </select>
             </div>
           )}
 
@@ -161,6 +211,39 @@ export default function EditDeviceModal({ device, onClose, onSaved }: { device: 
                 <input {...register('pc_os')} placeholder="Windows-10" className="input text-xs py-1.5" />
               </div>
             </div>
+          </div>
+
+          {/* Documents */}
+          <div className="pt-1">
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-medium text-muted">Signed Documents</label>
+              <label className="flex items-center gap-1.5 text-xs text-muted hover:text-accent cursor-pointer transition-colors">
+                <Paperclip className="w-3.5 h-3.5" />
+                {uploading ? 'Uploading…' : 'Add files'}
+                <input type="file" multiple accept="image/*,.pdf" className="hidden" onChange={handleAddPhoto} />
+              </label>
+            </div>
+            {photos.length === 0 ? (
+              <p className="text-muted-2 text-xs">No documents attached</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {photos.map(ph => (
+                  <div key={ph.id} className="relative group">
+                    {ph.photo_data.startsWith('data:image') ? (
+                      <img src={ph.photo_data} alt={ph.filename ?? 'doc'} className="w-full h-20 object-cover rounded-lg border border-border" />
+                    ) : (
+                      <div className="w-full h-20 flex items-center justify-center rounded-lg border border-border bg-surface-2 text-muted text-xs">
+                        PDF
+                      </div>
+                    )}
+                    <div className="absolute inset-0 flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 bg-black/50 rounded-lg transition-opacity">
+                      <a href={ph.photo_data} download={ph.filename ?? 'document'} className="p-1.5 bg-surface rounded-lg text-primary hover:text-accent" title="Download">↓</a>
+                      <button type="button" onClick={() => handleDeletePhoto(ph.id)} className="p-1.5 bg-surface rounded-lg text-muted hover:text-red-400" title="Delete">×</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex gap-3 pt-2">

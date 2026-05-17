@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useState, useMemo } from 'react'
+import { useLocation } from 'react-router-dom'
 import Layout from '../components/Layout'
 import NewTicketModal from '../components/NewTicketModal'
-import CloseTicketModal from '../components/CloseTicketModal'
 import EditTicketModal from '../components/EditTicketModal'
 import { useAuth } from '../contexts/AuthContext'
 import {
   Plus, TicketCheck, Clock, ChevronDown, ChevronUp,
-  Wifi, HardDrive, Layers, CheckCircle2, User, Pencil,
-  Zap, BarChart3, ChevronLeft,
+  Wifi, HardDrive, Layers, CheckCircle2, User,
+  Zap, BarChart3, ChevronLeft, ShieldCheck, Phone, Hash,
 } from 'lucide-react'
 import api from '../lib/api'
 import { formatDistanceToNow } from 'date-fns'
@@ -28,6 +28,14 @@ interface Ticket {
   updated_at: string | null
   creator: TicketUser | null
   closer: TicketUser | null
+  approval_required: boolean
+  approval_requested_from_id: number | null
+  approval_status: string | null
+  approver: TicketUser | null
+  approval_resolver: TicketUser | null
+  phone_number: string | null
+  employee_number: string | null
+  ext_num: string | null
 }
 
 const DEPTS = ['IT Support', 'Network', 'Odoo'] as const
@@ -46,20 +54,20 @@ const PriorityBadge = ({ p }: { p: string }) =>
 
 export default function Tickets() {
   const { user, isAdmin, isPrivileged, isEditor, userDept } = useAuth()
+  const locationState = useLocation().state as { view?: string } | null
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [loading, setLoading] = useState(true)
   const [showNew, setShowNew] = useState(false)
-  const [closing, setClosing] = useState<Ticket | null>(null)
   const [editing, setEditing] = useState<Ticket | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
 
-  // Dept tab — default to user's dept if privileged (not admin)
   const defaultDept: Dept = (!isAdmin && userDept) ? userDept as Dept : 'All'
   const [activeDept, setActiveDept] = useState<Dept>(defaultDept)
 
-  // Admin-only: analysis view
-  const [view, setView] = useState<'tickets' | 'analysis'>('tickets')
-  const [analysisFocus, setAnalysisFocus] = useState<number | null>(null) // closer user id
+  const [view, setView] = useState<'tickets' | 'analysis' | 'approvals'>(
+    locationState?.view === 'analysis' ? 'analysis' : 'tickets'
+  )
+  const [analysisFocus, setAnalysisFocus] = useState<number | null>(null)
   const [analysisSort, setAnalysisSort] = useState<'count' | 'name'>('count')
 
   const loadTickets = () => {
@@ -71,12 +79,9 @@ export default function Tickets() {
 
   useEffect(() => { loadTickets() }, [])
 
-  const canClose = (t: Ticket) => t.status === 'Open' && isPrivileged
-
   const openTickets   = tickets.filter(t => t.status === 'Open')
   const closedTickets = tickets.filter(t => t.status === 'Closed')
 
-  // Dept-filtered tickets (for privileged users)
   const deptFiltered = useMemo(() => {
     if (!isPrivileged) return tickets
     if (activeDept === 'All') return tickets
@@ -86,7 +91,7 @@ export default function Tickets() {
   const openFiltered   = deptFiltered.filter(t => t.status === 'Open')
   const closedFiltered = deptFiltered.filter(t => t.status === 'Closed')
 
-  // ── Analysis data (admin only) ──────────────────────────────────────────────
+  // ── Analysis data ────────────────────────────────────────────────────────────
   const closerStats = useMemo(() => {
     const map = new Map<number, { user: TicketUser; count: number; depts: Record<string, number> }>()
     for (const t of closedTickets) {
@@ -107,9 +112,34 @@ export default function Tickets() {
     return closedTickets.filter(t => t.closer?.id === analysisFocus)
   }, [closedTickets, analysisFocus])
 
-  // ── Open card ────────────────────────────────────────────────────────────────
+  // ── Contact info strip ───────────────────────────────────────────────────────
+  const ContactInfo = ({ t }: { t: Ticket }) => {
+    const items = [
+      t.creator?.email && { icon: <span className="text-[9px] font-bold">@</span>, label: t.creator.email },
+      t.phone_number   && { icon: <Phone className="w-3 h-3" />, label: t.phone_number },
+      t.ext_num        && { icon: <span className="text-[9px] font-bold">EXT</span>, label: t.ext_num },
+      t.employee_number && { icon: <Hash className="w-3 h-3" />, label: t.employee_number },
+    ].filter(Boolean) as { icon: React.ReactNode; label: string }[]
+
+    if (!items.length) return null
+    return (
+      <div className="flex flex-wrap gap-3 mt-2">
+        {items.map((item, i) => (
+          <span key={i} className="flex items-center gap-1 text-xs text-muted">
+            <span className="text-muted/60">{item.icon}</span>
+            {item.label}
+          </span>
+        ))}
+      </div>
+    )
+  }
+
+  // ── Open card — whole card clickable ─────────────────────────────────────────
   const OpenCard = ({ t }: { t: Ticket }) => (
-    <div className={`card p-4 transition-all duration-150 ${t.priority === 'Urgent' ? 'border-red-500/20' : ''}`}>
+    <div
+      className={`card p-4 transition-all duration-150 cursor-pointer hover:border-accent/30 ${t.priority === 'Urgent' ? 'border-red-500/20' : ''}`}
+      onClick={() => isEditor ? setEditing(t) : setExpanded(expanded === t.id ? null : t.id)}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -131,32 +161,28 @@ export default function Tickets() {
           <span className="text-muted text-xs hidden sm:block">
             {t.created_at ? formatDistanceToNow(new Date(t.created_at), { addSuffix: true }) : ''}
           </span>
-          {isEditor && (
-            <button onClick={() => setEditing(t)} className="btn-ghost p-1.5" title="Edit ticket">
-              <Pencil className="w-3.5 h-3.5" />
+          {!isEditor && (
+            <button
+              onClick={e => { e.stopPropagation(); setExpanded(expanded === t.id ? null : t.id) }}
+              className="btn-ghost p-1.5"
+            >
+              {expanded === t.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
           )}
-          {canClose(t) && (
-            <button onClick={() => setClosing(t)} className="btn-primary text-xs px-3 py-1.5">
-              Close
-            </button>
-          )}
-          <button onClick={() => setExpanded(expanded === t.id ? null : t.id)} className="btn-ghost p-1.5">
-            {expanded === t.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
         </div>
       </div>
 
-      {expanded === t.id && (
-        <div className="mt-3 pt-3 border-t border-border">
+      {expanded === t.id && !isEditor && (
+        <div className="mt-3 pt-3 border-t border-border" onClick={e => e.stopPropagation()}>
           <p className="text-muted text-xs font-medium uppercase tracking-wide mb-1">Description</p>
           <p className="text-primary text-sm">{t.description}</p>
+          <ContactInfo t={t} />
         </div>
       )}
     </div>
   )
 
-  // ── Dept tab bar (privileged only) ──────────────────────────────────────────
+  // ── Dept tab bar ─────────────────────────────────────────────────────────────
   const DeptTabs = () => (
     <div className="flex items-center gap-1 mb-5 border-b border-border overflow-x-auto scrollbar-none">
       {(['All', ...DEPTS] as Dept[]).map(d => (
@@ -174,7 +200,7 @@ export default function Tickets() {
     </div>
   )
 
-  // ── Page header tabs (admin: tickets | analysis) ────────────────────────────
+  // ── View tabs ────────────────────────────────────────────────────────────────
   const ViewTabs = () => (
     <div className="flex items-center gap-1 mb-5 border-b border-border overflow-x-auto scrollbar-none">
       <button onClick={() => setView('tickets')}
@@ -189,14 +215,21 @@ export default function Tickets() {
         }`}>
         <BarChart3 className="w-3.5 h-3.5" /> Analysis
       </button>
+      {isEditor && (
+        <button onClick={() => setView('approvals')}
+          className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
+            view === 'approvals' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
+          }`}>
+          <ShieldCheck className="w-3.5 h-3.5" /> Approvals
+        </button>
+      )}
     </div>
   )
 
-  // ── Analysis view ───────────────────────────────────────────────────────────
+  // ── Analysis view ────────────────────────────────────────────────────────────
   const AnalysisView = () => (
     <div>
       {analysisFocus !== null ? (
-        // Focused: show that user's closed tickets
         <>
           <button onClick={() => setAnalysisFocus(null)}
             className="flex items-center gap-1.5 text-sm text-muted hover:text-primary mb-4 transition-colors">
@@ -239,7 +272,6 @@ export default function Tickets() {
           </div>
         </>
       ) : (
-        // Overview: closer stat cards
         <>
           <div className="flex items-center justify-between mb-4">
             <p className="text-primary font-semibold">
@@ -259,7 +291,6 @@ export default function Tickets() {
             </div>
           </div>
 
-          {/* Dept summary row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
             {DEPTS.map(d => (
               <div key={d} className="card p-4 flex items-center gap-3">
@@ -309,12 +340,68 @@ export default function Tickets() {
     </div>
   )
 
-  // ── Main tickets view ────────────────────────────────────────────────────────
+  // ── Approvals view ───────────────────────────────────────────────────────────
+  const ApprovalsView = () => {
+    const approvalTickets = tickets.filter(t => t.approval_required)
+    return (
+      <div>
+        <p className="text-primary font-semibold mb-4">
+          Approval Requests <span className="text-muted font-normal text-sm ml-2">({approvalTickets.length} total)</span>
+        </p>
+        {approvalTickets.length === 0 ? (
+          <div className="card p-10 text-center text-muted text-sm">No approval requests</div>
+        ) : (
+          <div className="card overflow-hidden">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm whitespace-nowrap">
+              <thead>
+                <tr className="border-b border-border bg-surface-2 text-muted text-xs font-medium uppercase tracking-wide">
+                  <th className="text-left px-4 py-2.5">Ticket</th>
+                  <th className="text-left px-4 py-2.5">Submitted by</th>
+                  <th className="text-left px-4 py-2.5">Approver</th>
+                  <th className="text-left px-4 py-2.5">Status</th>
+                  <th className="text-left px-4 py-2.5">Resolved by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {approvalTickets.map(t => (
+                  <tr key={t.id} className="border-b border-border/40 hover:bg-surface-2/40 cursor-pointer"
+                    onClick={() => setEditing(t)}>
+                    <td className="px-4 py-3">
+                      <p className="text-primary font-medium">{t.title}</p>
+                      <p className="text-muted text-xs">{t.assigned_to}</p>
+                    </td>
+                    <td className="px-4 py-3 text-muted text-xs">{t.creator?.name ?? '—'}</td>
+                    <td className="px-4 py-3 text-muted text-xs">{t.approver?.name ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      {t.approval_status === 'pending' && (
+                        <span className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">Pending</span>
+                      )}
+                      {t.approval_status === 'approved' && (
+                        <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">Approved</span>
+                      )}
+                      {t.approval_status === 'rejected' && (
+                        <span className="text-[10px] text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-full">Rejected</span>
+                      )}
+                      {!t.approval_status && <span className="text-muted text-xs">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-muted text-xs">{t.approval_resolver?.name ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // ── Main tickets view ─────────────────────────────────────────────────────────
   const TicketsView = () => (
     <>
       {isPrivileged && <DeptTabs />}
 
-      {/* Action bar */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
@@ -344,7 +431,6 @@ export default function Tickets() {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Open tickets */}
           {openFiltered.length > 0 && (
             <div>
               <div className="flex items-center gap-2 mb-3">
@@ -357,7 +443,6 @@ export default function Tickets() {
             </div>
           )}
 
-          {/* Closed tickets monitoring box */}
           {closedFiltered.length > 0 && (
             <div>
               <div className="flex items-center gap-2 mb-3">
@@ -430,6 +515,14 @@ export default function Tickets() {
                                 <p className="text-muted text-xs font-medium uppercase tracking-wide mb-0.5">Description</p>
                                 <p className="text-primary text-sm">{t.description}</p>
                               </div>
+                              {(t.phone_number || t.ext_num || t.employee_number || t.creator?.email) && (
+                                <div className="flex flex-wrap gap-4 text-xs text-muted">
+                                  {t.creator?.email && <span><span className="text-muted/60">Email: </span>{t.creator.email}</span>}
+                                  {t.phone_number && <span><span className="text-muted/60">Phone: </span>{t.phone_number}</span>}
+                                  {t.ext_num && <span><span className="text-muted/60">Ext: </span>{t.ext_num}</span>}
+                                  {t.employee_number && <span><span className="text-muted/60">Emp #: </span>{t.employee_number}</span>}
+                                </div>
+                              )}
                               {t.resolution_notes && (
                                 <div className="bg-emerald-500/8 border border-emerald-500/20 rounded-xl p-3">
                                   <p className="text-emerald-400 text-xs font-medium uppercase tracking-wide mb-1">Resolution</p>
@@ -439,7 +532,7 @@ export default function Tickets() {
                               {isEditor && (
                                 <button onClick={e => { e.stopPropagation(); setEditing(t) }}
                                   className="flex items-center gap-1.5 text-xs text-muted hover:text-accent transition-colors mt-1">
-                                  <Pencil className="w-3 h-3" /> Edit this ticket
+                                  Edit this ticket
                                 </button>
                               )}
                             </td>
@@ -463,22 +556,16 @@ export default function Tickets() {
       title={isAdmin ? 'All Tickets' : isPrivileged ? `${user?.role} — Tickets` : 'My Tickets'}
       subtitle={isAdmin ? 'Manage, analyse, and resolve support requests' : isPrivileged ? 'Manage and close support tickets' : 'Track your submitted issues'}
     >
-      {isAdmin && <ViewTabs />}
+      {isEditor && <ViewTabs />}
 
-      {view === 'analysis' && isAdmin
+      {view === 'analysis' && isEditor
         ? <AnalysisView />
+        : view === 'approvals' && isEditor
+        ? <ApprovalsView />
         : <TicketsView />
       }
 
       {showNew && <NewTicketModal onClose={() => setShowNew(false)} onCreated={loadTickets} />}
-      {closing && (
-        <CloseTicketModal
-          ticketId={closing.id}
-          ticketTitle={closing.title}
-          onClose={() => setClosing(null)}
-          onClosed={loadTickets}
-        />
-      )}
       {editing && (
         <EditTicketModal
           ticket={editing}

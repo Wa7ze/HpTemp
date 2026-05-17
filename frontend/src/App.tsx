@@ -7,6 +7,7 @@ import Inventory from './pages/Inventory'
 import Clearances from './pages/Clearances'
 import Tickets from './pages/Tickets'
 import Sessions from './pages/Sessions'
+import Approvals from './pages/Approvals'
 
 function ProtectedRoute({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
   const token = localStorage.getItem('token')
@@ -29,6 +30,7 @@ export default function App() {
             <Route path="/clearances" element={<ProtectedRoute adminOnly><Clearances /></ProtectedRoute>} />
             <Route path="/sessions"   element={<ProtectedRoute adminOnly><Sessions /></ProtectedRoute>} />
             <Route path="/tickets"    element={<ProtectedRoute><Tickets /></ProtectedRoute>} />
+            <Route path="/approvals"  element={<ProtectedRoute><Approvals /></ProtectedRoute>} />
             <Route path="*"           element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </NavigationProvider>

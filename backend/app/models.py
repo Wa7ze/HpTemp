@@ -1,23 +1,60 @@
 from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Text
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.sql import func
 from .database import Base
+from . import crypto
 
 
 class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    email = Column(String, unique=True, index=True, nullable=False)
-    role = Column(String, default="Employee")
+
+    # Stored encrypted in DB; plaintext accessed via hybrid_property below
+    _name  = Column("name",  String, nullable=False)
+    _email = Column("email", String, nullable=False)
+
+    # HMAC hashes — searchable, deterministic, but not reversible without the key
+    name_hash  = Column(String, index=True,  nullable=True)
+    email_hash = Column(String, unique=True, index=True, nullable=True)
+
+    role     = Column(String, default="Employee")
     location = Column(String)
     hashed_password = Column(String, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    last_login = Column(DateTime(timezone=True), nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+    last_login  = Column(DateTime(timezone=True), nullable=True)
 
-    devices = relationship("Device", back_populates="assigned_user", foreign_keys="Device.assigned_user_id")
-    tickets_created = relationship("Ticket", back_populates="creator", foreign_keys="Ticket.creator_id")
+    devices         = relationship("Device", back_populates="assigned_user", foreign_keys="Device.assigned_user_id")
+    tickets_created = relationship("Ticket", back_populates="creator",       foreign_keys="Ticket.creator_id")
+
+    # ── Transparent encrypt/decrypt on name ──────────────────────────────────
+    @hybrid_property
+    def name(self) -> str:
+        return crypto.safe_decrypt(self._name)
+
+    @name.setter
+    def name(self, value: str) -> None:
+        if value:
+            self._name     = crypto.encrypt(value)
+            self.name_hash = crypto.lookup_hash(value)
+        else:
+            self._name     = value
+            self.name_hash = None
+
+    # ── Transparent encrypt/decrypt on email ─────────────────────────────────
+    @hybrid_property
+    def email(self) -> str:
+        return crypto.safe_decrypt(self._email)
+
+    @email.setter
+    def email(self, value: str) -> None:
+        if value:
+            self._email     = crypto.encrypt(value)
+            self.email_hash = crypto.lookup_hash(value)
+        else:
+            self._email     = value
+            self.email_hash = None
 
 
 class Device(Base):
@@ -26,67 +63,87 @@ class Device(Base):
     id = Column(Integer, primary_key=True, index=True)
     assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
-    # Site (from which Excel sheet the record came: "Head Office", "Factory", "Service Center")
-    site = Column(String)
-
-    # Location (sub-department within the site, e.g. "H-VAC", "ADMIN")
+    site     = Column(String)
     location = Column(String)
 
-    # Device identifiers
-    device_name = Column(String)        # "Computer Name" column in Excel
-    brand = Column(String)
-    model = Column(String)
+    device_name   = Column(String)
+    brand         = Column(String)
+    model         = Column(String)
     serial_number = Column(String)
 
-    # Device types (from LP / PC columns — 1 means employee has that device)
     has_laptop = Column(Boolean, default=False)
-    has_pc = Column(Boolean, default=False)
+    has_pc     = Column(Boolean, default=False)
 
-    # Operating systems
-    lp_os = Column(String)              # LP-OS column
-    pc_os = Column(String)              # PC-OS column
+    lp_os = Column(String)
+    pc_os = Column(String)
 
-    # Screens (Screen column: 1 = one monitor, 2 = two monitors, etc.)
     screen_count = Column(Integer, default=0)
 
-    # Clearance (soft-delete)
-    cleared = Column(Boolean, default=False)
-    cleared_at = Column(DateTime(timezone=True), nullable=True)
-    cleared_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    clearance_notes = Column(String, nullable=True)
+    cleared          = Column(Boolean, default=False)
+    cleared_at       = Column(DateTime(timezone=True), nullable=True)
+    cleared_by_id    = Column(Integer, ForeignKey("users.id"), nullable=True)
+    clearance_notes  = Column(String, nullable=True)
 
-    # Extra info columns
-    ext_num = Column(String)          # Extension number
-    employee_num = Column(String)     # Employee / payroll number
-    ip_address = Column(String)       # Assigned IP address
+    ext_num      = Column(String)
+    employee_num = Column(String)
+    ip_address   = Column(String)
 
-    # Legacy columns kept for backward compat
-    type = Column(String)
+    type            = Column(String)
     windows_version = Column(String)
-    has_monitor = Column(Boolean, default=False)
-    pc_name = Column(String)
+    has_monitor     = Column(Boolean, default=False)
+    pc_name         = Column(String)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
-    assigned_user = relationship("User", back_populates="devices", foreign_keys=[assigned_user_id])
-    cleared_by = relationship("User", foreign_keys=[cleared_by_id])
+    assigned_user = relationship("User", back_populates="devices",  foreign_keys=[assigned_user_id])
+    cleared_by    = relationship("User", foreign_keys=[cleared_by_id])
 
 
 class Ticket(Base):
     __tablename__ = "tickets"
 
-    id = Column(Integer, primary_key=True, index=True)
-    creator_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    title = Column(String, nullable=False)
+    id          = Column(Integer, primary_key=True, index=True)
+    creator_id  = Column(Integer, ForeignKey("users.id"), nullable=False)
+    title       = Column(String, nullable=False)
     description = Column(Text)
-    status = Column(String, default="Open")
+    status      = Column(String, default="Open")
     assigned_to = Column(String, default="IT Support")
-    priority = Column(String, default="Normal")   # "Normal" | "Urgent"
-    closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    priority    = Column(String, default="Normal")
+    closed_by   = Column(Integer, ForeignKey("users.id"), nullable=True)
     resolution_notes = Column(Text)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at  = Column(DateTime(timezone=True), onupdate=func.now())
 
-    creator = relationship("User", back_populates="tickets_created", foreign_keys=[creator_id])
-    closer  = relationship("User", foreign_keys=[closed_by])
+    approval_required          = Column(Boolean, default=False)
+    approval_requested_from_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approval_status            = Column(String, nullable=True)
+    approval_resolved_by_id    = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approval_resolved_at       = Column(DateTime(timezone=True), nullable=True)
+
+    phone_number    = Column(String, nullable=True)
+    employee_number = Column(String, nullable=True)
+    ext_num         = Column(String, nullable=True)
+
+    creator           = relationship("User", back_populates="tickets_created", foreign_keys=[creator_id])
+    closer            = relationship("User", foreign_keys=[closed_by])
+    approver          = relationship("User", foreign_keys=[approval_requested_from_id])
+    approval_resolver = relationship("User", foreign_keys=[approval_resolved_by_id])
+
+
+class DevicePhoto(Base):
+    __tablename__ = "device_photos"
+    id         = Column(Integer, primary_key=True, index=True)
+    device_id  = Column(Integer, ForeignKey("devices.id"), nullable=False)
+    filename   = Column(String)
+    photo_data = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TicketPhoto(Base):
+    __tablename__ = "ticket_photos"
+    id         = Column(Integer, primary_key=True, index=True)
+    ticket_id  = Column(Integer, ForeignKey("tickets.id"), nullable=False)
+    filename   = Column(String)
+    photo_data = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

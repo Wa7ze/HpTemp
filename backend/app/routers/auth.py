@@ -2,12 +2,12 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 from ..database import get_db
 from ..schemas import Token, LoginRequest
 from .. import models
-from ..auth import verify_password, create_access_token, get_current_user
+from ..auth import verify_password, create_access_token, get_current_user, hash_password
 from ..limiter import limiter
+from .. import crypto
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -17,23 +17,28 @@ DOMAIN = "@alessa.com.sa"
 
 def _find_user(identifier: str, db: Session) -> models.User | None:
     """
-    Lookup rules:
-    - Exact string "Admin" (case-sensitive) → match by name only
-    - Contains "@" → case-insensitive email match
-    - No "@" → match the username part of the email (before @) case-insensitively
+    Lookup rules (all via HMAC hash — no plaintext stored):
+    - Exact "Admin" → name_hash lookup
+    - Contains "@" → email_hash lookup
+    - No "@" → Python-side scan: match email username part (before @)
     """
     if identifier == "Admin":
-        return db.query(models.User).filter(models.User.name == "Admin").first()
+        return db.query(models.User).filter(
+            models.User.name_hash == crypto.lookup_hash("Admin")
+        ).first()
 
     if "@" in identifier:
-        return (db.query(models.User)
-                  .filter(func.lower(models.User.email) == identifier.lower())
-                  .first())
+        return db.query(models.User).filter(
+            models.User.email_hash == crypto.lookup_hash(identifier)
+        ).first()
 
-    # Partial: treat identifier as email username prefix (case-insensitive)
-    return (db.query(models.User)
-              .filter(func.lower(models.User.email).like(identifier.lower() + "@%"))
-              .first())
+    # No "@": treat as the local-part of the email (e.g. "mmatran" → mmatran@alessa.com.sa)
+    target = identifier.lower()
+    all_users = db.query(models.User).all()
+    return next(
+        (u for u in all_users if u.email and u.email.lower().split("@")[0] == target),
+        None,
+    )
 
 
 @router.post("/login", response_model=Token)
@@ -43,6 +48,15 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
 
     if not user or not verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Lazy-upgrade privileged accounts to bcrypt cost 14
+    if user.role in {"Admin", "IT Support"}:
+        try:
+            current_cost = int(user.hashed_password.split("$")[2])
+            if current_cost < 14:
+                user.hashed_password = hash_password(data.password, rounds=14)
+        except (IndexError, ValueError):
+            pass
 
     user.last_login = datetime.now(timezone.utc)
     db.commit()

@@ -6,7 +6,7 @@ import ClearDeviceModal from '../components/ClearDeviceModal'
 import UploadZone from '../components/UploadZone'
 import {
   Search, Plus, Pencil, Trash2, Laptop, Monitor, ServerCrash, X,
-  ChevronDown, ZoomIn, ZoomOut, Upload, Table2,
+  ChevronDown, ZoomIn, ZoomOut, Upload, Table2, FileImage,
 } from 'lucide-react'
 import api from '../lib/api'
 
@@ -28,6 +28,7 @@ interface Device {
   ip_address: string | null
   cleared: boolean
   created_at: string | null
+  photo_count: number
   assigned_user: { id: number; name: string; email: string; location: string | null } | null
 }
 
@@ -69,6 +70,7 @@ export default function Inventory() {
   const [editing, setEditing] = useState<Device | null>(null)
   const [clearing, setClearing] = useState<Device | null>(null)
   const [showAdd, setShowAdd] = useState(false)
+  const [viewingDocs, setViewingDocs] = useState<Device | null>(null)
 
   const tableScrollRef = useRef<HTMLDivElement>(null)
 
@@ -375,15 +377,23 @@ export default function Inventory() {
                         {d.screen_count > 0 ? d.screen_count : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => setEditing(d)}
-                            className="p-1.5 rounded-lg hover:bg-accent/15 hover:text-accent text-muted transition-colors" title="Edit">
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button onClick={() => setClearing(d)}
-                            className="p-1.5 rounded-lg hover:bg-red-500/15 hover:text-red-400 text-muted transition-colors" title="Move to clearances">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex items-center gap-1">
+                          {d.photo_count > 0 && (
+                            <button onClick={() => setViewingDocs(d)}
+                              className="p-1.5 rounded-lg hover:bg-accent/15 hover:text-accent text-accent/60 transition-colors" title={`${d.photo_count} document${d.photo_count > 1 ? 's' : ''}`}>
+                              <FileImage className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button onClick={() => setEditing(d)}
+                              className="p-1.5 rounded-lg hover:bg-accent/15 hover:text-accent text-muted transition-colors" title="Edit">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button onClick={() => setClearing(d)}
+                              className="p-1.5 rounded-lg hover:bg-red-500/15 hover:text-red-400 text-muted transition-colors" title="Move to clearances">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -403,7 +413,63 @@ export default function Inventory() {
       {editing  && <EditDeviceModal device={editing} onClose={() => setEditing(null)} onSaved={onSaved} />}
       {clearing && <ClearDeviceModal deviceId={clearing.id} employeeName={clearing.assigned_user?.name ?? 'Unknown'}
                      onClose={() => setClearing(null)} onCleared={onSaved} />}
+      {viewingDocs && <DocViewerModal device={viewingDocs} onClose={() => setViewingDocs(null)} />}
       </div>
     </Layout>
+  )
+}
+
+// ── Document viewer modal ─────────────────────────────────────────────────────
+function DocViewerModal({ device, onClose }: { device: { id: number; assigned_user: { name: string } | null }; onClose: () => void }) {
+  const [photos, setPhotos] = useState<{ id: number; filename: string | null; photo_data: string }[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    api.get<typeof photos>(`/devices/${device.id}/photos`)
+      .then(({ data }) => setPhotos(data))
+      .finally(() => setLoading(false))
+  }, [device.id])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <div className="card w-full max-w-lg p-6 max-h-[80vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-primary">Documents</h2>
+            <p className="text-muted text-xs mt-0.5">{device.assigned_user?.name ?? 'Unknown'}</p>
+          </div>
+          <button onClick={onClose} className="btn-ghost p-1.5"><X className="w-5 h-5" /></button>
+        </div>
+        {loading ? (
+          <div className="flex justify-center py-10">
+            <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : photos.length === 0 ? (
+          <p className="text-muted text-sm text-center py-8">No documents found</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {photos.map(ph => (
+              <div key={ph.id} className="relative group">
+                {ph.photo_data.startsWith('data:image') ? (
+                  <img src={ph.photo_data} alt={ph.filename ?? 'doc'} className="w-full h-32 object-cover rounded-lg border border-border" />
+                ) : (
+                  <div className="w-full h-32 flex flex-col items-center justify-center rounded-lg border border-border bg-surface-2 gap-2">
+                    <FileImage className="w-8 h-8 text-muted" />
+                    <span className="text-muted text-xs">PDF</span>
+                  </div>
+                )}
+                <p className="text-muted text-xs mt-1 truncate">{ph.filename ?? 'document'}</p>
+                <a
+                  href={ph.photo_data}
+                  download={ph.filename ?? 'document'}
+                  className="absolute top-1.5 right-1.5 p-1 bg-black/60 rounded-md text-white text-xs hover:bg-black/80 opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Download"
+                >↓</a>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
