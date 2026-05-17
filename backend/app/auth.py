@@ -45,7 +45,6 @@ def create_default_admin(db: Session):
     admin_name_hash = crypto.lookup_hash("Admin")
     existing = db.query(models.User).filter(models.User.name_hash == admin_name_hash).first()
     if not existing:
-        # Fallback: any Admin-role user (first-ever startup before hashes exist)
         existing = db.query(models.User).filter(models.User.role == "Admin").first()
     if not existing:
         db.add(models.User(
@@ -55,9 +54,21 @@ def create_default_admin(db: Session):
             hashed_password=hash_password("IT@@lE$$a", rounds=14),
         ))
         db.commit()
-    elif existing.name == "Administrator":
+        return
+    # Admin exists — ensure name and password are up to date
+    needs_commit = False
+    if existing.name != "Admin":
         existing.name = "Admin"
+        needs_commit = True
+    try:
+        cost = int(existing.hashed_password.split("$")[2])
+    except (IndexError, ValueError):
+        cost = 0
+    if cost < 14:
+        # Covers old "admin123" hash AND any cost-12 "IT@@lE$$a" hash
         existing.hashed_password = hash_password("IT@@lE$$a", rounds=14)
+        needs_commit = True
+    if needs_commit:
         db.commit()
 
 
