@@ -100,3 +100,12 @@ def require_admin(current_user: models.User = Depends(get_current_user_dep)):
     if current_user.role != "Admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+INVENTORY_ROLES = {"Admin", "IT Support", "Network"}
+
+
+def require_inventory_access(current_user: models.User = Depends(get_current_user_dep)):
+    if current_user.role not in INVENTORY_ROLES:
+        raise HTTPException(status_code=403, detail="Inventory access required")
+    return current_user

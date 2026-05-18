@@ -63,7 +63,8 @@ function locationRank(loc: string | null): number {
 }
 
 export default function Inventory() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, user } = useAuth()
+  const canEditInventory = isAdmin || user?.role === 'IT Support' || user?.role === 'Network'
   const [page, setPage] = useState<'records' | 'import'>('records')
   const [devices, setDevices] = useState<Device[]>([])
   const [options, setOptions] = useState<Options>({ sites: [], locations: [], brands: [], os: [] })
@@ -438,6 +439,7 @@ export default function Inventory() {
 
       {showAdd  && <AddDeviceModal  onClose={() => setShowAdd(false)}  onSaved={onSaved} />}
       {editing  && <EditDeviceModal device={editing} onClose={() => setEditing(null)} onSaved={onSaved}
+                     canDelete={canEditInventory}
                      onDeleted={() => { setEditing(null); loadDevices(); loadOptions() }} />}
       {clearing && <ClearDeviceModal deviceId={clearing.id} employeeName={clearing.assigned_user?.name ?? 'Unknown'}
                      onClose={() => setClearing(null)} onCleared={onSaved} />}

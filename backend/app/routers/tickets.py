@@ -49,6 +49,22 @@ def get_my_pending_approvals(
         .all()
     )
 
+
+@router.get("/approvals/history", response_model=list[schemas.TicketResponse])
+def get_my_approval_history(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_dep),
+):
+    return (
+        _load(db.query(models.Ticket))
+        .filter(
+            models.Ticket.approval_requested_from_id == current_user.id,
+            models.Ticket.approval_status.in_(["approved", "rejected"]),
+        )
+        .order_by(models.Ticket.created_at.desc())
+        .all()
+    )
+
 @router.get("", response_model=list[schemas.TicketResponse])
 def get_tickets(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_dep)):
     query = _load(db.query(models.Ticket))
@@ -193,6 +209,8 @@ def approve_ticket(
     ticket.approval_status = "approved" if data.action == "approve" else "rejected"
     ticket.approval_resolved_by_id = current_user.id
     ticket.approval_resolved_at = datetime.now(timezone.utc)
+    if data.action == "reject" and data.reason:
+        ticket.resolution_notes = data.reason
     db.commit()
     db.refresh(ticket)
     return _load(db.query(models.Ticket)).filter(models.Ticket.id == ticket.id).first()

@@ -6,7 +6,7 @@ from typing import Optional, List
 from ..database import get_db
 from .. import models, schemas, crypto
 from ..auth import hash_password
-from .auth import get_current_user_dep, require_admin
+from .auth import get_current_user_dep, require_admin, require_inventory_access
 import re
 import base64
 
@@ -16,7 +16,7 @@ router = APIRouter()
 # ── Stats ────────────────────────────────────────────────────────────────────
 
 @router.get("/stats", response_model=schemas.StatsResponse)
-def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):
+def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):  # any authenticated user
     active = db.query(models.Device).filter(models.Device.cleared == False)
     laptops = active.filter(models.Device.has_laptop == True).count()
     desktops = active.filter(models.Device.has_pc == True).count()
@@ -38,7 +38,7 @@ def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_curren
 # ── Filter options (for dropdowns) ───────────────────────────────────────────
 
 @router.get("/options")
-def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
     active = db.query(models.Device).filter(models.Device.cleared == False)
 
     def uniq(col):
@@ -66,7 +66,7 @@ def get_devices(
     os:       str = Query(None),
     dtype:    str = Query(None),   # "laptop" | "pc" | "both"
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     q = (db.query(models.Device)
            .options(joinedload(models.Device.assigned_user))
@@ -136,7 +136,7 @@ def get_devices(
 # ── Clearances list ───────────────────────────────────────────────────────────
 
 @router.get("/clearances", response_model=List[schemas.DeviceResponse])
-def get_clearances(db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def get_clearances(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
     return (db.query(models.Device)
               .options(joinedload(models.Device.assigned_user))
               .filter(models.Device.cleared == True)
@@ -160,7 +160,7 @@ def get_my_devices(db: Session = Depends(get_db), current_user: models.User = De
 def create_device(
     data: schemas.DeviceCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     name = " ".join(data.employee_name.strip().split()).title()
     all_users = db.query(models.User).all()
@@ -210,7 +210,7 @@ def update_device(
     device_id: int,
     data: schemas.DeviceUpdate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     device = (db.query(models.Device)
                 .options(joinedload(models.Device.assigned_user))
@@ -231,7 +231,7 @@ def clear_device(
     device_id: int,
     data: schemas.DeviceClear,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_admin),
+    current_user: models.User = Depends(require_inventory_access),
 ):
     device = db.query(models.Device).filter(models.Device.id == device_id).first()
     if not device:
@@ -251,7 +251,7 @@ def clear_device(
 def restore_device(
     device_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     device = (db.query(models.Device)
                 .options(joinedload(models.Device.assigned_user))
@@ -272,7 +272,7 @@ async def upload_photo(
     device_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     if file.size and file.size > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
@@ -290,7 +290,7 @@ async def upload_photo(
 def get_photos(
     device_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     return db.query(models.DevicePhoto).filter(models.DevicePhoto.device_id == device_id).order_by(models.DevicePhoto.created_at).all()
 
@@ -299,7 +299,7 @@ def get_photos(
 def delete_photo(
     photo_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     photo = db.query(models.DevicePhoto).filter(models.DevicePhoto.id == photo_id).first()
     if not photo:

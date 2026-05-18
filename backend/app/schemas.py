@@ -203,7 +203,8 @@ class TicketResponse(BaseModel):
 
 
 class TicketApprovalAction(BaseModel):
-    action: str   # 'approve' or 'reject'
+    action: str             # 'approve' or 'reject'
+    reason: Optional[str] = None  # rejection reason
 
 
 class DevicePhotoResponse(BaseModel):

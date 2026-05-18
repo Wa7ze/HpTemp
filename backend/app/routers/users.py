@@ -3,18 +3,18 @@ from sqlalchemy.orm import Session, joinedload
 from ..database import get_db
 from .. import models, schemas, crypto
 from ..auth import hash_password, verify_password
-from .auth import get_current_user_dep, require_admin
+from .auth import get_current_user_dep, require_admin, require_inventory_access
 
 router = APIRouter()
 
 
 @router.get("", response_model=list[schemas.UserResponse])
-def get_users(db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def get_users(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
     return db.query(models.User).all()
 
 
 @router.post("", response_model=schemas.UserResponse)
-def create_user(user: schemas.UserCreate, db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def create_user(user: schemas.UserCreate, db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
     existing = db.query(models.User).filter(
         models.User.email_hash == crypto.lookup_hash(user.email)
     ).first()
@@ -137,7 +137,7 @@ def update_own_profile(
 
 
 @router.patch("/{user_id}", response_model=schemas.UserResponse)
-def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -179,7 +179,7 @@ def admin_set_password(
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_inventory_access),
 ):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
@@ -211,10 +211,17 @@ def delete_user(
 
 # ── Info logs (admin) ─────────────────────────────────────────────────────────
 
+def require_info_logs_access(current_user: models.User = Depends(get_current_user_dep)):
+    from fastapi import HTTPException
+    if current_user.role not in {"Admin", "IT Support"}:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return current_user
+
+
 @router.get("/info-logs", response_model=list[schemas.UserInfoLogResponse])
 def get_info_logs(
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require_info_logs_access),
 ):
     return (
         db.query(models.UserInfoLog)
@@ -231,7 +238,7 @@ def get_info_logs(
 def revert_info_log(
     log_id: int,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_admin),
+    admin: models.User = Depends(require_info_logs_access),
 ):
     log = db.query(models.UserInfoLog).filter(models.UserInfoLog.id == log_id).first()
     if not log:

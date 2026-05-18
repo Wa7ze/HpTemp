@@ -8,6 +8,7 @@ import {
   Plus, TicketCheck, Clock, ChevronDown, ChevronUp,
   Wifi, HardDrive, Layers, CheckCircle2, User,
   Zap, BarChart3, ChevronLeft, ShieldCheck, Phone, Hash,
+  ThumbsUp, ThumbsDown, Loader2, X,
 } from 'lucide-react'
 import api from '../lib/api'
 import { formatDistanceToNow } from 'date-fns'
@@ -52,6 +53,13 @@ const PriorityBadge = ({ p }: { p: string }) =>
     ? <span className="flex items-center gap-1 text-[10px] font-medium text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-full"><Zap className="w-2.5 h-2.5" />Urgent</span>
     : <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">Normal</span>
 
+const ApprovalStatusBadge = ({ status }: { status: string | null }) => {
+  if (status === 'pending')  return <span className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">Pending</span>
+  if (status === 'approved') return <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">Approved</span>
+  if (status === 'rejected') return <span className="text-[10px] text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-full">Rejected</span>
+  return <span className="text-muted text-xs">—</span>
+}
+
 export default function Tickets() {
   const { user, isAdmin, isPrivileged, isEditor, userDept } = useAuth()
   const locationState = useLocation().state as { view?: string } | null
@@ -65,10 +73,20 @@ export default function Tickets() {
   const [activeDept, setActiveDept] = useState<Dept>(defaultDept)
 
   const [view, setView] = useState<'tickets' | 'analysis' | 'approvals'>(
-    locationState?.view === 'analysis' ? 'analysis' : 'tickets'
+    locationState?.view === 'analysis' ? 'analysis'
+    : locationState?.view === 'approvals' ? 'approvals'
+    : 'tickets'
   )
   const [analysisFocus, setAnalysisFocus] = useState<number | null>(null)
   const [analysisSort, setAnalysisSort] = useState<'count' | 'name'>('count')
+
+  // Approvals state
+  const [myPending, setMyPending] = useState<Ticket[]>([])
+  const [myHistory, setMyHistory] = useState<Ticket[]>([])
+  const [approvalTab, setApprovalTab] = useState<'overview' | 'pending' | 'history'>(isEditor ? 'overview' : 'pending')
+  const [denyTicket, setDenyTicket] = useState<Ticket | null>(null)
+  const [denyReason, setDenyReason] = useState('')
+  const [actioning, setActioning] = useState(false)
 
   const loadTickets = () => {
     setLoading(true)
@@ -77,7 +95,33 @@ export default function Tickets() {
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { loadTickets() }, [])
+  const loadApprovals = () => {
+    api.get<Ticket[]>('/tickets/approvals/my').then(({ data }) => setMyPending(data)).catch(() => {})
+    api.get<Ticket[]>('/tickets/approvals/history').then(({ data }) => setMyHistory(data)).catch(() => {})
+  }
+
+  useEffect(() => { loadTickets(); loadApprovals() }, [])
+
+  const handleApprove = async (ticket: Ticket) => {
+    setActioning(true)
+    try {
+      await api.patch(`/tickets/${ticket.id}/approve`, { action: 'approve' })
+      loadApprovals()
+      loadTickets()
+    } finally { setActioning(false) }
+  }
+
+  const handleDeny = async () => {
+    if (!denyTicket) return
+    setActioning(true)
+    try {
+      await api.patch(`/tickets/${denyTicket.id}/approve`, { action: 'reject', reason: denyReason })
+      setDenyTicket(null)
+      setDenyReason('')
+      loadApprovals()
+      loadTickets()
+    } finally { setActioning(false) }
+  }
 
   const openTickets   = tickets.filter(t => t.status === 'Open')
   const closedTickets = tickets.filter(t => t.status === 'Closed')
@@ -134,7 +178,7 @@ export default function Tickets() {
     )
   }
 
-  // ── Open card — whole card clickable ─────────────────────────────────────────
+  // ── Open card ─────────────────────────────────────────────────────────────────
   const OpenCard = ({ t }: { t: Ticket }) => (
     <div
       className={`card p-4 transition-all duration-150 cursor-pointer hover:border-accent/30 ${t.priority === 'Urgent' ? 'border-red-500/20' : ''}`}
@@ -200,7 +244,7 @@ export default function Tickets() {
     </div>
   )
 
-  // ── View tabs ────────────────────────────────────────────────────────────────
+  // ── View tabs (shown to all users) ───────────────────────────────────────────
   const ViewTabs = () => (
     <div className="flex items-center gap-1 mb-5 border-b border-border overflow-x-auto scrollbar-none">
       <button onClick={() => setView('tickets')}
@@ -209,20 +253,25 @@ export default function Tickets() {
         }`}>
         <TicketCheck className="w-3.5 h-3.5" /> Tickets
       </button>
-      <button onClick={() => setView('analysis')}
-        className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
-          view === 'analysis' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
-        }`}>
-        <BarChart3 className="w-3.5 h-3.5" /> Analysis
-      </button>
       {isEditor && (
-        <button onClick={() => setView('approvals')}
+        <button onClick={() => setView('analysis')}
           className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
-            view === 'approvals' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
+            view === 'analysis' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
           }`}>
-          <ShieldCheck className="w-3.5 h-3.5" /> Approvals
+          <BarChart3 className="w-3.5 h-3.5" /> Analysis
         </button>
       )}
+      <button onClick={() => setView('approvals')}
+        className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
+          view === 'approvals' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
+        }`}>
+        <ShieldCheck className="w-3.5 h-3.5" /> Approvals
+        {myPending.length > 0 && (
+          <span className="w-4 h-4 rounded-full bg-accent text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+            {myPending.length > 9 ? '9+' : myPending.length}
+          </span>
+        )}
+      </button>
     </div>
   )
 
@@ -340,58 +389,156 @@ export default function Tickets() {
     </div>
   )
 
+  // ── Pending approval card ────────────────────────────────────────────────────
+  const ApprovalPendingCard = ({ t }: { t: Ticket }) => (
+    <div className="card p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-1">
+            <span className="badge-category flex items-center gap-1">{deptIcon(t.assigned_to)}{t.assigned_to}</span>
+            <PriorityBadge p={t.priority} />
+          </div>
+          <p className="text-primary font-medium text-sm">{t.title}</p>
+          <p className="text-muted text-xs mt-1 line-clamp-2">{t.description}</p>
+          {t.creator && <p className="text-muted text-xs mt-1">Requested by <span className="text-primary">{t.creator.name}</span></p>}
+        </div>
+        <span className="text-muted text-xs shrink-0">
+          {t.created_at ? formatDistanceToNow(new Date(t.created_at), { addSuffix: true }) : ''}
+        </span>
+      </div>
+      <div className="flex gap-2 pt-1">
+        <button onClick={() => handleApprove(t)} disabled={actioning}
+          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs transition-colors disabled:opacity-50">
+          {actioning ? <Loader2 className="w-3 h-3 animate-spin" /> : <ThumbsUp className="w-3.5 h-3.5" />}
+          Approve
+        </button>
+        <button onClick={() => { setDenyTicket(t); setDenyReason('') }} disabled={actioning}
+          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 border border-red-500/30 text-xs transition-colors disabled:opacity-50">
+          <ThumbsDown className="w-3.5 h-3.5" /> Deny
+        </button>
+      </div>
+    </div>
+  )
+
   // ── Approvals view ───────────────────────────────────────────────────────────
   const ApprovalsView = () => {
-    const approvalTickets = tickets.filter(t => t.approval_required)
+    const allApprovalTickets = tickets.filter(t => t.approval_required)
+
+    const tabCls = (active: boolean) =>
+      `flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
+        active ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
+      }`
+
     return (
       <div>
-        <p className="text-primary font-semibold mb-4">
-          Approval Requests <span className="text-muted font-normal text-sm ml-2">({approvalTickets.length} total)</span>
-        </p>
-        {approvalTickets.length === 0 ? (
-          <div className="card p-10 text-center text-muted text-sm">No approval requests</div>
-        ) : (
-          <div className="card overflow-hidden">
-            <div className="overflow-x-auto">
-            <table className="w-full text-sm whitespace-nowrap">
-              <thead>
-                <tr className="border-b border-border bg-surface-2 text-muted text-xs font-medium uppercase tracking-wide">
-                  <th className="text-left px-4 py-2.5">Ticket</th>
-                  <th className="text-left px-4 py-2.5">Submitted by</th>
-                  <th className="text-left px-4 py-2.5">Approver</th>
-                  <th className="text-left px-4 py-2.5">Status</th>
-                  <th className="text-left px-4 py-2.5">Resolved by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {approvalTickets.map(t => (
-                  <tr key={t.id} className="border-b border-border/40 hover:bg-surface-2/40 cursor-pointer"
-                    onClick={() => setEditing(t)}>
-                    <td className="px-4 py-3">
-                      <p className="text-primary font-medium">{t.title}</p>
-                      <p className="text-muted text-xs">{t.assigned_to}</p>
-                    </td>
-                    <td className="px-4 py-3 text-muted text-xs">{t.creator?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-muted text-xs">{t.approver?.name ?? '—'}</td>
-                    <td className="px-4 py-3">
-                      {t.approval_status === 'pending' && (
-                        <span className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">Pending</span>
-                      )}
-                      {t.approval_status === 'approved' && (
-                        <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">Approved</span>
-                      )}
-                      {t.approval_status === 'rejected' && (
-                        <span className="text-[10px] text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-full">Rejected</span>
-                      )}
-                      {!t.approval_status && <span className="text-muted text-xs">—</span>}
-                    </td>
-                    <td className="px-4 py-3 text-muted text-xs">{t.approval_resolver?.name ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* Sub-tabs */}
+        <div className="flex items-center gap-1 mb-5 border-b border-border overflow-x-auto scrollbar-none">
+          {isEditor && (
+            <button onClick={() => setApprovalTab('overview')} className={tabCls(approvalTab === 'overview')}>
+              Overview
+              <span className="text-xs opacity-60">({allApprovalTickets.length})</span>
+            </button>
+          )}
+          <button onClick={() => setApprovalTab('pending')} className={tabCls(approvalTab === 'pending')}>
+            Pending
+            {myPending.length > 0 && (
+              <span className="w-4 h-4 rounded-full bg-accent text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                {myPending.length > 9 ? '9+' : myPending.length}
+              </span>
+            )}
+          </button>
+          <button onClick={() => setApprovalTab('history')} className={tabCls(approvalTab === 'history')}>
+            History
+            <span className="text-xs opacity-60">({myHistory.length})</span>
+          </button>
+        </div>
+
+        {/* Overview — editors only */}
+        {approvalTab === 'overview' && isEditor && (
+          allApprovalTickets.length === 0 ? (
+            <div className="card p-10 text-center text-muted text-sm">No approval requests yet</div>
+          ) : (
+            <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm whitespace-nowrap">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-2 text-muted text-xs font-medium uppercase tracking-wide">
+                      <th className="text-left px-4 py-2.5">Ticket</th>
+                      <th className="text-left px-4 py-2.5">Submitted by</th>
+                      <th className="text-left px-4 py-2.5">Approver</th>
+                      <th className="text-left px-4 py-2.5">Status</th>
+                      <th className="text-left px-4 py-2.5">Resolved by</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allApprovalTickets.map(t => (
+                      <tr key={t.id} className="border-b border-border/40 hover:bg-surface-2/40 cursor-pointer"
+                        onClick={() => setEditing(t)}>
+                        <td className="px-4 py-3">
+                          <p className="text-primary font-medium">{t.title}</p>
+                          <p className="text-muted text-xs">{t.assigned_to}</p>
+                        </td>
+                        <td className="px-4 py-3 text-muted text-xs">{t.creator?.name ?? '—'}</td>
+                        <td className="px-4 py-3 text-muted text-xs">{t.approver?.name ?? '—'}</td>
+                        <td className="px-4 py-3"><ApprovalStatusBadge status={t.approval_status} /></td>
+                        <td className="px-4 py-3 text-muted text-xs">{t.approval_resolver?.name ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )
+        )}
+
+        {/* Pending — approvals I need to act on */}
+        {approvalTab === 'pending' && (
+          myPending.length === 0 ? (
+            <div className="card p-10 text-center text-muted text-sm">No pending approvals assigned to you</div>
+          ) : (
+            <div className="space-y-3">
+              {myPending.map(t => <ApprovalPendingCard key={t.id} t={t} />)}
+            </div>
+          )
+        )}
+
+        {/* History — approvals I have resolved */}
+        {approvalTab === 'history' && (
+          myHistory.length === 0 ? (
+            <div className="card p-10 text-center text-muted text-sm">No resolved approvals</div>
+          ) : (
+            <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm whitespace-nowrap">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-2 text-muted text-xs font-medium uppercase tracking-wide">
+                      <th className="text-left px-4 py-2.5">Ticket</th>
+                      <th className="text-left px-4 py-2.5">Submitted by</th>
+                      <th className="text-left px-4 py-2.5">Status</th>
+                      <th className="text-left px-4 py-2.5">Reason</th>
+                      <th className="text-left px-4 py-2.5">Resolved</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {myHistory.map(t => (
+                      <tr key={t.id} className="border-b border-border/40 hover:bg-surface-2/40">
+                        <td className="px-4 py-3">
+                          <p className="text-primary font-medium">{t.title}</p>
+                          <p className="text-muted text-xs">{t.assigned_to}</p>
+                        </td>
+                        <td className="px-4 py-3 text-muted text-xs">{t.creator?.name ?? '—'}</td>
+                        <td className="px-4 py-3"><ApprovalStatusBadge status={t.approval_status} /></td>
+                        <td className="px-4 py-3 text-muted text-xs max-w-[200px] truncate">{t.resolution_notes ?? '—'}</td>
+                        <td className="px-4 py-3 text-muted text-xs">
+                          {t.updated_at ? formatDistanceToNow(new Date(t.updated_at), { addSuffix: true }) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
         )}
       </div>
     )
@@ -556,14 +703,47 @@ export default function Tickets() {
       title={isAdmin ? 'All Tickets' : isPrivileged ? `${user?.role} — Tickets` : 'My Tickets'}
       subtitle={isAdmin ? 'Manage, analyse, and resolve support requests' : isPrivileged ? 'Manage and close support tickets' : 'Track your submitted issues'}
     >
-      {isEditor && <ViewTabs />}
+      <ViewTabs />
 
       {view === 'analysis' && isEditor
         ? <AnalysisView />
-        : view === 'approvals' && isEditor
+        : view === 'approvals'
         ? <ApprovalsView />
         : <TicketsView />
       }
+
+      {/* Deny reason modal */}
+      {denyTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="card w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold text-primary">Deny Approval</h3>
+              <button onClick={() => setDenyTicket(null)} className="btn-ghost p-1.5"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-muted text-sm mb-3">
+              Reason for denying <strong className="text-primary">"{denyTicket.title}"</strong>
+            </p>
+            <textarea
+              value={denyReason}
+              onChange={e => setDenyReason(e.target.value)}
+              placeholder="Enter denial reason…"
+              rows={3}
+              className="input w-full text-sm resize-none mb-4"
+            />
+            <div className="flex gap-3">
+              <button onClick={() => setDenyTicket(null)} className="btn-ghost flex-1 border border-border">Cancel</button>
+              <button
+                onClick={handleDeny}
+                disabled={actioning || !denyReason.trim()}
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 border border-red-500/30 text-sm transition-colors disabled:opacity-50"
+              >
+                {actioning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm Deny
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showNew && <NewTicketModal onClose={() => setShowNew(false)} onCreated={loadTickets} />}
       {editing && (

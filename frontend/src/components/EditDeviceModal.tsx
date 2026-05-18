@@ -30,8 +30,8 @@ interface DeviceFormData {
   user_email: string; user_role: string
 }
 
-export default function EditDeviceModal({ device, onClose, onSaved, onDeleted }: {
-  device: Device; onClose: () => void; onSaved: () => void; onDeleted?: () => void
+export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, canDelete }: {
+  device: Device; onClose: () => void; onSaved: () => void; onDeleted?: () => void; canDelete?: boolean
 }) {
   const { isAdmin } = useAuth()
   const [loading, setLoading] = useState(false)
@@ -264,8 +264,8 @@ export default function EditDeviceModal({ device, onClose, onSaved, onDeleted }:
             )}
           </div>
 
-          {/* Delete user — admin only */}
-          {isAdmin && device.assigned_user && (
+          {/* Delete user — inventory managers only */}
+          {canDelete && device.assigned_user && (
             <div className="pt-2 border-t border-border">
               {!confirmDelete ? (
                 <button type="button" onClick={() => setConfirmDelete(true)}

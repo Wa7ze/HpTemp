@@ -2,7 +2,11 @@ import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
-import { Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX, Activity, ChevronRight, Menu, X, Bell, ClipboardList } from 'lucide-react'
+import {
+  Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX,
+  Activity, ChevronRight, Menu, X, ClipboardList,
+} from 'lucide-react'
+import ProfileModal from './ProfileModal'
 
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string }
 
@@ -12,6 +16,9 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingApprovals, setPendingApprovals] = useState(0)
+  const [showProfile, setShowProfile] = useState(false)
+
+  const role = user?.role ?? ''
 
   useEffect(() => {
     import('../lib/api').then(({ default: api }) => {
@@ -24,29 +31,27 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
   const handleLogout = () => { logout(); window.location.href = '/login' }
 
   const navItems: { to: string; icon: any; label: string; badge?: number }[] = [
-    ...(isAdmin ? [
-      { to: '/dashboard',    icon: LayoutDashboard, label: 'Dashboard'    },
-      { to: '/inventory',    icon: Database,         label: 'Inventory'    },
-      { to: '/clearances',   icon: UserX,            label: 'Clearances'   },
-      { to: '/sessions',     icon: Activity,         label: 'Sessions'     },
-      { to: '/info-updates', icon: ClipboardList,    label: 'Info Updates' },
+    ...(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'].includes(role) ? [
+      { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     ] : []),
-    { to: '/tickets', icon: TicketCheck, label: 'Tickets' },
-    ...(pendingApprovals > 0 ? [{ to: '/approvals', icon: Bell, label: 'Approvals', badge: pendingApprovals }] : []),
+    ...(['Admin', 'IT Support', 'Network'].includes(role) ? [
+      { to: '/inventory',  icon: Database,      label: 'Inventory'  },
+      { to: '/clearances', icon: UserX,          label: 'Clearances' },
+    ] : []),
+    ...(['Admin', 'IT Support'].includes(role) ? [
+      { to: '/sessions',     icon: Activity,       label: 'Sessions'     },
+      { to: '/info-updates', icon: ClipboardList,  label: 'Info Updates' },
+    ] : []),
+    { to: '/tickets', icon: TicketCheck, label: 'Tickets', badge: pendingApprovals > 0 ? pendingApprovals : undefined },
   ]
 
   return (
     <div className="flex h-screen overflow-hidden">
 
-      {/* ── Mobile backdrop ─────────────────────────────────────────────────── */}
       {menuOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 z-30 md:hidden"
-          onClick={() => setMenuOpen(false)}
-        />
+        <div className="fixed inset-0 bg-black/60 z-30 md:hidden" onClick={() => setMenuOpen(false)} />
       )}
 
-      {/* ── Sidebar — drawer on mobile, static on md+ ───────────────────────── */}
       <aside
         className={`
           fixed inset-y-0 left-0 z-40 w-64 flex flex-col border-r border-border
@@ -68,7 +73,6 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
             <p className="font-semibold text-primary text-sm tracking-wide">IT Portal</p>
             <p className="text-muted text-xs">Helpdesk & Inventory</p>
           </div>
-          {/* Close button — mobile only */}
           <button
             onClick={() => setMenuOpen(false)}
             className="md:hidden p-1.5 text-muted hover:text-primary hover:bg-surface-2 rounded-lg transition-colors shrink-0"
@@ -107,8 +111,10 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
 
         {/* User + sign out */}
         <div className="p-2 border-t border-border/70">
-          <div
-            className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl mb-1.5"
+          {/* Clickable profile */}
+          <button
+            onClick={() => setShowProfile(true)}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl mb-1.5 text-left hover:bg-surface-2/80 transition-colors"
             style={{ background: 'rgba(40,34,26,0.7)', border: '1px solid rgba(74,66,56,0.5)' }}
           >
             <div className="w-7 h-7 rounded-full bg-accent-gradient flex items-center justify-center shrink-0 shadow-glow-sm">
@@ -118,7 +124,7 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
               <p className="text-primary text-xs font-medium truncate">{user?.name}</p>
               <p className="text-muted text-xs truncate">{user?.role}</p>
             </div>
-          </div>
+          </button>
           <button onClick={handleLogout}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-muted hover:text-red-400 hover:bg-red-500/8 text-sm transition-all">
             <LogOut className="w-4 h-4" /> Sign out
@@ -126,9 +132,8 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
         </div>
       </aside>
 
-      {/* ── Main area ──────────────────────────────────────────────────────── */}
+      {/* Main area */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Page header */}
         <header
           className="px-4 md:px-7 py-4 md:py-5 border-b border-border shrink-0 flex items-center gap-3"
           style={{
@@ -136,7 +141,6 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
             backdropFilter: 'blur(8px)',
           }}
         >
-          {/* Hamburger — mobile only */}
           <button
             onClick={() => setMenuOpen(true)}
             className="md:hidden p-1.5 text-muted hover:text-primary hover:bg-surface-2 rounded-lg transition-colors shrink-0"
@@ -149,7 +153,6 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
           </div>
         </header>
 
-        {/* Page content */}
         <div
           key={location.pathname}
           className={`flex-1 min-h-0 p-4 md:p-7 overflow-auto flex flex-col ${direction === 'down' ? 'animate-slide-down' : 'animate-slide-up'}`}
@@ -157,6 +160,10 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
           {children}
         </div>
       </main>
+
+      {showProfile && user && (
+        <ProfileModal user={user} isAdmin={isAdmin} onClose={() => setShowProfile(false)} />
+      )}
     </div>
   )
 }
