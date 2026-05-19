@@ -48,8 +48,6 @@ interface Options { sites: string[]; locations: string[]; brands: string[]; os: 
 type DType = '' | 'laptop' | 'pc' | 'both'
 type SortBy = 'location' | 'name_asc' | 'name_desc' | 'date_new' | 'date_old'
 
-const SITE_ORDER = ['Head Office', 'Factory', 'Service Center']
-
 // Default department sort order — applied whenever sortBy === 'location'
 const LOCATION_ORDER = [
   'showroom', 'ho-1st', 'ho-2nd', 'ho-6th', 'ho-7th',
@@ -88,6 +86,13 @@ export default function Inventory() {
 
   const tableScrollRef = useRef<HTMLDivElement>(null)
 
+  const [siteObjects, setSiteObjects] = useState<{ id: number; name: string }[]>([])
+  const [editingSiteId, setEditingSiteId] = useState<number | null>(null)
+  const [editingSiteName, setEditingSiteName] = useState('')
+  const [addingSite, setAddingSite] = useState(false)
+  const [newSiteName, setNewSiteName] = useState('')
+  const [siteSaving, setSiteSaving] = useState(false)
+
   // Ctrl+Scroll over the table adjusts zoom without touching browser zoom
   useEffect(() => {
     const el = tableScrollRef.current
@@ -108,18 +113,42 @@ export default function Inventory() {
   }
   const loadOptions = () =>
     api.get<Options>('/devices/options').then(({ data }) => setOptions(data))
+  const loadSites = () =>
+    api.get<{ id: number; name: string }[]>('/sites').then(({ data }) => setSiteObjects(data))
 
-  useEffect(() => { loadDevices(); loadOptions() }, [])
+  useEffect(() => { loadDevices(); loadOptions(); loadSites() }, [])
 
-  const siteTabs = useMemo(() => {
-    const known = SITE_ORDER.filter(s => options.sites.includes(s))
-    const others = options.sites.filter(s => !SITE_ORDER.includes(s))
-    return [...known, ...others]
-  }, [options.sites])
+  const siteTabs = useMemo(() => siteObjects.map(s => s.name), [siteObjects])
 
   const handleSiteChange = (site: string) => {
     setSelectedSite(site)
     setFilterLocation('')
+  }
+
+  const handleRenameSite = async () => {
+    if (!editingSiteId || !editingSiteName.trim()) return
+    setSiteSaving(true)
+    const trimmed = editingSiteName.trim()
+    try {
+      await api.patch(`/sites/${editingSiteId}`, { name: trimmed })
+      const oldSite = siteObjects.find(s => s.id === editingSiteId)
+      if (oldSite && selectedSite === oldSite.name) setSelectedSite(trimmed)
+      setEditingSiteId(null)
+      await loadSites()
+      loadDevices(); loadOptions()
+    } catch { } finally { setSiteSaving(false) }
+  }
+
+  const handleAddSite = async () => {
+    const name = newSiteName.trim()
+    if (!name) return
+    setSiteSaving(true)
+    try {
+      await api.post('/sites', { name })
+      setNewSiteName(''); setAddingSite(false)
+      await loadSites()
+      loadOptions()
+    } catch { } finally { setSiteSaving(false) }
   }
 
   const locationOptions = useMemo(() => {
@@ -168,7 +197,7 @@ export default function Inventory() {
     setSearch(''); setFilterLocation(''); setFilterBrand(''); setFilterOS(''); setFilterType('')
   }
 
-  const onSaved = () => { loadDevices(); loadOptions() }
+  const onSaved = () => { loadDevices(); loadOptions(); loadSites() }
 
   const Sel = ({ value, onChange, options: opts, placeholder }: {
     value: string; onChange: (v: string) => void; options: string[]; placeholder: string
@@ -187,7 +216,7 @@ export default function Inventory() {
   )
 
   const thBase = 'sticky top-0 z-20 bg-surface-2 border-b border-border text-muted text-xs font-medium uppercase tracking-wide'
-  const showSiteCol = !selectedSite && siteTabs.length > 1
+  const showSiteCol = !selectedSite && siteObjects.length > 1
   const colCount = showSiteCol ? 17 : 16
   const countFor = (site: string) => devices.filter(d => d.site === site).length
 
@@ -232,25 +261,78 @@ export default function Inventory() {
       {page === 'records' && (
         <div className="flex flex-col flex-1 min-h-0 pt-4">
           {/* Site tabs */}
-          {siteTabs.length > 1 && (
-            <div className="flex items-center gap-1 mb-3 border-b border-border shrink-0">
+          {(siteObjects.length > 0 || isAdmin) && (
+            <div className="flex items-center gap-1 mb-3 border-b border-border shrink-0 overflow-x-auto scrollbar-none">
               <button
                 onClick={() => handleSiteChange('')}
-                className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
+                className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px shrink-0 ${
                   selectedSite === '' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
                 }`}
               >
                 All <span className="ml-1.5 text-xs opacity-60">{devices.length}</span>
               </button>
-              {siteTabs.map(site => (
-                <button key={site} onClick={() => handleSiteChange(site)}
-                  className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
-                    selectedSite === site ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
-                  }`}
-                >
-                  {site} <span className="ml-1.5 text-xs opacity-60">{countFor(site)}</span>
-                </button>
-              ))}
+              {siteObjects.map(site =>
+                editingSiteId === site.id ? (
+                  <div key={site.id} className="flex items-center gap-1 px-1 py-1 shrink-0">
+                    <input
+                      value={editingSiteName}
+                      onChange={e => setEditingSiteName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') handleRenameSite(); if (e.key === 'Escape') setEditingSiteId(null) }}
+                      className="input text-sm py-1 w-28 h-8"
+                      autoFocus
+                    />
+                    <button onClick={handleRenameSite} disabled={siteSaving}
+                      className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
+                      {siteSaving ? '…' : 'Save'}
+                    </button>
+                    <button onClick={() => setEditingSiteId(null)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
+                  </div>
+                ) : (
+                  <div key={site.id} className="relative group/tab flex items-center shrink-0">
+                    <button
+                      onClick={() => handleSiteChange(site.name)}
+                      className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${isAdmin ? 'pr-7' : ''} ${
+                        selectedSite === site.name ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
+                      }`}
+                    >
+                      {site.name} <span className="ml-1.5 text-xs opacity-60">{countFor(site.name)}</span>
+                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={e => { e.stopPropagation(); setEditingSiteId(site.id); setEditingSiteName(site.name) }}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-muted hover:text-accent opacity-0 group-hover/tab:opacity-100 transition-opacity"
+                        title="Rename site"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )
+              )}
+              {isAdmin && (
+                addingSite ? (
+                  <div className="flex items-center gap-1 px-1 py-1 shrink-0">
+                    <input
+                      value={newSiteName}
+                      onChange={e => setNewSiteName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') handleAddSite(); if (e.key === 'Escape') setAddingSite(false) }}
+                      placeholder="Site name…"
+                      className="input text-sm py-1 w-28 h-8"
+                      autoFocus
+                    />
+                    <button onClick={handleAddSite} disabled={siteSaving}
+                      className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
+                      {siteSaving ? '…' : 'Add'}
+                    </button>
+                    <button onClick={() => setAddingSite(false)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
+                  </div>
+                ) : (
+                  <button onClick={() => { setAddingSite(true); setNewSiteName('') }}
+                    className="flex items-center gap-1 px-3 py-2.5 text-sm text-muted hover:text-accent transition-colors border-b-2 border-transparent -mb-px shrink-0">
+                    <Plus className="w-3.5 h-3.5" /> Add Site
+                  </button>
+                )
+              )}
             </div>
           )}
 
@@ -437,10 +519,10 @@ export default function Inventory() {
         </div>
       )}
 
-      {showAdd  && <AddDeviceModal  onClose={() => setShowAdd(false)}  onSaved={onSaved} />}
+      {showAdd  && <AddDeviceModal  onClose={() => setShowAdd(false)}  onSaved={onSaved} sites={siteTabs} />}
       {editing  && <EditDeviceModal device={editing} onClose={() => setEditing(null)} onSaved={onSaved}
-                     canDelete={canEditInventory}
-                     onDeleted={() => { setEditing(null); loadDevices(); loadOptions() }} />}
+                     canDelete={canEditInventory} sites={siteTabs}
+                     onDeleted={() => { setEditing(null); loadDevices(); loadOptions(); loadSites() }} />}
       {clearing && <ClearDeviceModal deviceId={clearing.id} employeeName={clearing.assigned_user?.name ?? 'Unknown'}
                      onClose={() => setClearing(null)} onCleared={onSaved} />}
       {viewingDocs && <DocViewerModal device={viewingDocs} onClose={() => setViewingDocs(null)} />}

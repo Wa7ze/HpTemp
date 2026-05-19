@@ -5,8 +5,8 @@ from sqlalchemy import text
 from dotenv import load_dotenv
 from .database import engine, SessionLocal
 from . import models
-from .auth import create_default_admin, create_default_employee, migrate_email_to_alessa
-from .routers import auth, devices, tickets, upload, users
+from .auth import create_default_admin, migrate_email_to_alessa
+from .routers import auth, devices, tickets, upload, users, sites
 from .limiter import limiter
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -50,6 +50,7 @@ def run_migrations():
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS name_hash VARCHAR",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_hash VARCHAR",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT TRUE",
+        "CREATE TABLE IF NOT EXISTS sites (id SERIAL PRIMARY KEY, name VARCHAR NOT NULL UNIQUE)",
     ]
     with engine.connect() as conn:
         for stmt in stmts:
@@ -118,6 +119,54 @@ app.add_middleware(
 )
 
 
+def delete_mazen_matran(db):
+    """Permanently delete every user named 'Mazen Matran' and all their associated data."""
+    import traceback
+    try:
+        all_users = db.query(models.User).all()
+        targets = [u for u in all_users if u.name == "Mazen Matran"]
+        if not targets:
+            return
+        for user in targets:
+            # Null out cleared_by_id references on devices belonging to others
+            db.query(models.Device).filter(models.Device.cleared_by_id == user.id).update(
+                {"cleared_by_id": None}, synchronize_session=False
+            )
+            # Delete device photos, then devices assigned to this user
+            devices = db.query(models.Device).filter(models.Device.assigned_user_id == user.id).all()
+            for device in devices:
+                db.query(models.DevicePhoto).filter(models.DevicePhoto.device_id == device.id).delete(synchronize_session=False)
+                db.delete(device)
+            # Delete ticket photos and tickets created by this user
+            ticket_ids = [t.id for t in db.query(models.Ticket).filter(models.Ticket.creator_id == user.id).all()]
+            if ticket_ids:
+                db.query(models.TicketPhoto).filter(models.TicketPhoto.ticket_id.in_(ticket_ids)).delete(synchronize_session=False)
+                db.query(models.Ticket).filter(models.Ticket.creator_id == user.id).delete(synchronize_session=False)
+            # Null out references on other tickets
+            for col in ("closed_by", "approval_requested_from_id", "approval_resolved_by_id"):
+                db.query(models.Ticket).filter(getattr(models.Ticket, col) == user.id).update(
+                    {col: None}, synchronize_session=False
+                )
+            # Delete / null user info logs
+            db.query(models.UserInfoLog).filter(models.UserInfoLog.user_id == user.id).delete(synchronize_session=False)
+            db.query(models.UserInfoLog).filter(models.UserInfoLog.changed_by_id == user.id).update(
+                {"changed_by_id": None}, synchronize_session=False
+            )
+            db.delete(user)
+        db.commit()
+        print(f"[startup] Permanently deleted {len(targets)} Mazen Matran account(s).")
+    except Exception:
+        db.rollback()
+        traceback.print_exc()
+
+
+def seed_default_sites(db):
+    for name in ["Head Office", "Factory", "Service Center"]:
+        if not db.query(models.Site).filter(models.Site.name == name).first():
+            db.add(models.Site(name=name))
+    db.commit()
+
+
 @app.on_event("startup")
 def startup_event():
     run_migrations()
@@ -126,7 +175,8 @@ def startup_event():
         encrypt_user_fields(db)
         create_default_admin(db)
         migrate_email_to_alessa(db)
-        create_default_employee(db)
+        delete_mazen_matran(db)
+        seed_default_sites(db)
     finally:
         db.close()
 
@@ -136,6 +186,7 @@ app.include_router(users.router,   prefix="/api/users",   tags=["users"])
 app.include_router(devices.router, prefix="/api/devices", tags=["devices"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
 app.include_router(upload.router,  prefix="/api/upload",  tags=["upload"])
+app.include_router(sites.router,   prefix="/api/sites",   tags=["sites"])
 
 
 @app.get("/")

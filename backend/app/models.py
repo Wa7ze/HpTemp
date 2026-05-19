@@ -150,6 +150,12 @@ class TicketPhoto(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class Site(Base):
+    __tablename__ = "sites"
+    id   = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False, unique=True)
+
+
 class UserInfoLog(Base):
     __tablename__ = "user_info_logs"
     id             = Column(Integer, primary_key=True, index=True)

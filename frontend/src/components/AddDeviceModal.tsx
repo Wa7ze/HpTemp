@@ -5,6 +5,7 @@ import api from '../lib/api'
 
 interface DeviceFormData {
   employee_name: string
+  site: string
   location: string
   device_name: string
   brand: string
@@ -17,12 +18,12 @@ interface DeviceFormData {
   screen_count: number
 }
 
-export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export default function AddDeviceModal({ onClose, onSaved, sites }: { onClose: () => void; onSaved: () => void; sites?: string[] }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [photos, setPhotos] = useState<File[]>([])
   const { register, handleSubmit, formState: { errors } } = useForm<DeviceFormData>({
-    defaultValues: { has_laptop: false, has_pc: false, screen_count: 0 },
+    defaultValues: { site: '', has_laptop: false, has_pc: false, screen_count: 0 },
   })
 
   const onSubmit = async (data: DeviceFormData) => {
@@ -31,6 +32,7 @@ export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => vo
       const res = await api.post<{ id: number }>('/devices', {
         ...data,
         screen_count: Number(data.screen_count) || 0,
+        site:          data.site          || null,
         location:      data.location      || null,
         device_name:   data.device_name   || null,
         brand:         data.brand         || null,
@@ -73,6 +75,15 @@ export default function AddDeviceModal({ onClose, onSaved }: { onClose: () => vo
               <input {...register('employee_name', { required: true })} placeholder="John Doe" className="input text-sm" />
               {errors.employee_name && <p className="text-red-400 text-xs mt-1">Required</p>}
             </div>
+            {sites && sites.length > 0 && (
+              <div className="col-span-2">
+                <label className="block text-xs font-medium text-muted mb-1">Site</label>
+                <select {...register('site')} className="input text-sm">
+                  <option value="">— None —</option>
+                  {sites.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-muted mb-1">Location</label>
               <input {...register('location')} placeholder="RYD-SC" className="input text-sm" />

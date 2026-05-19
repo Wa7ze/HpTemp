@@ -39,16 +39,19 @@ def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_curren
 
 @router.get("/options")
 def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
-    active = db.query(models.Device).filter(models.Device.cleared == False)
-
     def uniq(col):
         return sorted({v for (v,) in db.query(col).filter(col.isnot(None)).distinct() if v and str(v).strip()})
 
     all_os = sorted(set(
         uniq(models.Device.lp_os) + uniq(models.Device.pc_os)
     ))
+
+    # Sites: DB-ordered Site table first, then any device.site values not in the table
+    db_sites = [s.name for s in db.query(models.Site).order_by(models.Site.id).all()]
+    extra_sites = [v for v in uniq(models.Device.site) if v not in db_sites]
+
     return {
-        "sites":     uniq(models.Device.site),
+        "sites":     db_sites + extra_sites,
         "locations": uniq(models.Device.location),
         "brands":    uniq(models.Device.brand),
         "os":        all_os,
@@ -177,12 +180,13 @@ def create_device(
             suffix += 1
         user = models.User(name=name, email=email, role="Employee",
                            location=data.location,
-                           hashed_password=hash_password("changeme123"))
+                           hashed_password=hash_password("Password@123"))
         db.add(user)
         db.flush()
 
     device = models.Device(
         assigned_user_id=user.id,
+        site=data.site,
         location=data.location,
         device_name=data.device_name,
         brand=data.brand,

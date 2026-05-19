@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext'
 
 interface Device {
   id: number
+  site: string | null
   location: string | null
   device_name: string | null
   brand: string | null
@@ -23,15 +24,16 @@ interface Device {
 }
 
 interface DeviceFormData {
-  location: string; device_name: string; brand: string; model: string
+  site: string; location: string; device_name: string; brand: string; model: string
   serial_number: string; has_laptop: boolean; has_pc: boolean
   lp_os: string; pc_os: string; screen_count: number
   ext_num: string; employee_num: string; ip_address: string
   user_email: string; user_role: string
 }
 
-export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, canDelete }: {
+export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, canDelete, sites }: {
   device: Device; onClose: () => void; onSaved: () => void; onDeleted?: () => void; canDelete?: boolean
+  sites?: string[]
 }) {
   const { isAdmin } = useAuth()
   const [loading, setLoading] = useState(false)
@@ -44,6 +46,7 @@ export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, c
 
   const { register, handleSubmit } = useForm<DeviceFormData>({
     defaultValues: {
+      site:          device.site          ?? '',
       location:      device.location      ?? '',
       device_name:   device.device_name   ?? '',
       brand:         device.brand         ?? '',
@@ -106,6 +109,7 @@ export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, c
       await api.patch(`/devices/${device.id}`, {
         ...data,
         screen_count:  Number(data.screen_count) || 0,
+        site:          data.site          || null,
         location:      data.location      || null,
         device_name:   data.device_name   || null,
         brand:         data.brand         || null,
@@ -165,6 +169,17 @@ export default function EditDeviceModal({ device, onClose, onSaved, onDeleted, c
                 <option value="Network">Network</option>
                 <option value="Odoo">Odoo</option>
                 <option value="ERP">ERP</option>
+              </select>
+            </div>
+          )}
+
+          {/* Site */}
+          {sites && sites.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">Site</label>
+              <select {...register('site')} className="input text-sm">
+                <option value="">— None —</option>
+                {sites.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
           )}

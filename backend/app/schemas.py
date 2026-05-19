@@ -105,8 +105,16 @@ class DeviceResponse(BaseModel):
         from_attributes = True
 
 
+class SiteResponse(BaseModel):
+    id: int
+    name: str
+    class Config:
+        from_attributes = True
+
+
 class DeviceCreate(BaseModel):
     employee_name: str
+    site: Optional[str] = None
     location: Optional[str] = None
     device_name: Optional[str] = None
     brand: Optional[str] = None
@@ -123,6 +131,7 @@ class DeviceCreate(BaseModel):
 
 
 class DeviceUpdate(BaseModel):
+    site: Optional[str] = None
     location: Optional[str] = None
     device_name: Optional[str] = None
     brand: Optional[str] = None

@@ -315,6 +315,14 @@ async def upload_excel(
     devices_updated = 0
 
     try:
+        # Auto-create any new site names detected from sheet names
+        detected_sites = {data["site"] for data in merged.values() if data.get("site")}
+        existing_site_names = {s.name for s in db.query(models.Site).all()}
+        for site_name in detected_sites:
+            if site_name and site_name not in existing_site_names:
+                db.add(models.Site(name=site_name))
+        db.flush()
+
         # Pre-load all users once — Python-side lookup (name/email are encrypted)
         all_db_users = db.query(models.User).all()
         user_by_name = {u.name.lower(): u for u in all_db_users if u.name}
@@ -337,7 +345,7 @@ async def upload_excel(
                 user = models.User(
                     name=name, email=email, role="Employee",
                     location=data.get("location"),
-                    hashed_password=hash_password("changeme123"),
+                    hashed_password=hash_password("Password@123"),
                 )
                 db.add(user)
                 db.flush()
