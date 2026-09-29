@@ -7,6 +7,7 @@ import UploadZone from '../components/UploadZone'
 import {
   Search, Plus, Pencil, Trash2, Laptop, Monitor, ServerCrash, X,
   ChevronDown, ZoomIn, ZoomOut, Upload, Table2, FileImage, KeyRound, Loader2, Eye, EyeOff,
+  SlidersHorizontal, ChevronLeft,
 } from 'lucide-react'
 import api from '../lib/api'
 import { useAuth } from '../contexts/AuthContext'
@@ -77,6 +78,7 @@ export default function Inventory() {
   const [filterOS, setFilterOS] = useState('')
   const [filterType, setFilterType] = useState<DType>('')
   const [sortBy, setSortBy] = useState<SortBy>('location')
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   const [editing, setEditing] = useState<Device | null>(null)
   const [clearing, setClearing] = useState<Device | null>(null)
@@ -196,6 +198,9 @@ export default function Inventory() {
   const clearFilters = () => {
     setSearch(''); setFilterLocation(''); setFilterBrand(''); setFilterOS(''); setFilterType('')
   }
+  // Shown as a badge on the Filters toggle so active filters stay visible while the panel is collapsed
+  const activeFilterCount = [selectedSite, filterLocation, filterBrand, filterOS, filterType, sortBy !== 'location']
+    .filter(Boolean).length
 
   const onSaved = () => { loadDevices(); loadOptions(); loadSites() }
 
@@ -260,150 +265,212 @@ export default function Inventory() {
       {/* ── Records tab ───────────────────────────────────────────────────────── */}
       {page === 'records' && (
         <div className="flex flex-col flex-1 min-h-0 pt-4">
-          {/* Site tabs */}
-          {(siteObjects.length > 0 || isAdmin) && (
-            <div className="flex items-center gap-1 mb-3 border-b border-border shrink-0 overflow-x-auto scrollbar-none">
-              <button
-                onClick={() => handleSiteChange('')}
-                className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px shrink-0 ${
-                  selectedSite === '' ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
-                }`}
-              >
-                All <span className="ml-1.5 text-xs opacity-60">{devices.length}</span>
-              </button>
-              {siteObjects.map(site =>
-                editingSiteId === site.id ? (
-                  <div key={site.id} className="flex items-center gap-1 px-1 py-1 shrink-0">
-                    <input
-                      value={editingSiteName}
-                      onChange={e => setEditingSiteName(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') handleRenameSite(); if (e.key === 'Escape') setEditingSiteId(null) }}
-                      className="input text-sm py-1 w-28 h-8"
-                      autoFocus
-                    />
-                    <button onClick={handleRenameSite} disabled={siteSaving}
-                      className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
-                      {siteSaving ? '…' : 'Save'}
-                    </button>
-                    <button onClick={() => setEditingSiteId(null)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
-                  </div>
-                ) : (
-                  <div key={site.id} className="relative group/tab flex items-center shrink-0">
-                    <button
-                      onClick={() => handleSiteChange(site.name)}
-                      className={`px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${isAdmin ? 'pr-7' : ''} ${
-                        selectedSite === site.name ? 'text-accent border-accent' : 'text-muted border-transparent hover:text-primary hover:border-border'
-                      }`}
-                    >
-                      {site.name} <span className="ml-1.5 text-xs opacity-60">{countFor(site.name)}</span>
-                    </button>
-                    {isAdmin && (
-                      <button
-                        onClick={e => { e.stopPropagation(); setEditingSiteId(site.id); setEditingSiteName(site.name) }}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-muted hover:text-accent opacity-0 group-hover/tab:opacity-100 transition-opacity"
-                        title="Rename site"
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                )
+          {/* Toolbar — Filters toggle, search, record count, Add */}
+          <div className="flex items-center gap-2 mb-3 shrink-0">
+            <button
+              onClick={() => setFiltersOpen(o => !o)}
+              aria-expanded={filtersOpen}
+              aria-controls="inventory-filters"
+              className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium border transition-all shrink-0 ${
+                filtersOpen
+                  ? 'bg-accent/12 text-accent border-accent/30'
+                  : 'bg-surface-2 text-muted border-border hover:text-primary hover:border-border-2'
+              }`}
+            >
+              {filtersOpen ? <ChevronLeft className="w-4 h-4" /> : <SlidersHorizontal className="w-4 h-4" />}
+              <span className="hidden sm:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="w-4 h-4 rounded-full bg-accent text-white text-[9px] font-bold flex items-center justify-center">
+                  {activeFilterCount}
+                </span>
               )}
-              {isAdmin && (
-                addingSite ? (
-                  <div className="flex items-center gap-1 px-1 py-1 shrink-0">
-                    <input
-                      value={newSiteName}
-                      onChange={e => setNewSiteName(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') handleAddSite(); if (e.key === 'Escape') setAddingSite(false) }}
-                      placeholder="Site name…"
-                      className="input text-sm py-1 w-28 h-8"
-                      autoFocus
-                    />
-                    <button onClick={handleAddSite} disabled={siteSaving}
-                      className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
-                      {siteSaving ? '…' : 'Add'}
-                    </button>
-                    <button onClick={() => setAddingSite(false)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
-                  </div>
-                ) : (
-                  <button onClick={() => { setAddingSite(true); setNewSiteName('') }}
-                    className="flex items-center gap-1 px-3 py-2.5 text-sm text-muted hover:text-accent transition-colors border-b-2 border-transparent -mb-px shrink-0">
-                    <Plus className="w-3.5 h-3.5" /> Add Site
-                  </button>
-                )
-              )}
-            </div>
-          )}
+            </button>
 
-          {/* Action bar */}
-          <div className="flex flex-wrap items-center gap-2 mb-3 shrink-0">
-            <div className="relative w-full sm:w-56">
+            <div className="relative flex-1 min-w-0 sm:flex-none sm:w-64">
               <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input value={search} onChange={e => setSearch(e.target.value)}
                 placeholder="Search name, device, brand, IP…"
                 className="input pl-9 text-sm w-full" />
             </div>
 
-            <Sel value={filterLocation} onChange={setFilterLocation} options={locationOptions} placeholder="Department" />
-            <Sel value={filterBrand}    onChange={setFilterBrand}    options={options.brands}   placeholder="Brand" />
-            <Sel value={filterOS}       onChange={setFilterOS}       options={options.os}       placeholder="OS" />
-
-            {/* Type pills */}
-            <div className="flex gap-1">
-              {(['', 'laptop', 'pc', 'both'] as DType[]).map(t => (
-                <button key={t} onClick={() => setFilterType(t)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    filterType === t ? 'bg-accent text-white' : 'bg-surface-2 text-muted hover:text-primary'
-                  }`}
-                >{t === '' ? 'All' : t === 'laptop' ? 'Laptop' : t === 'pc' ? 'PC' : 'Both'}</button>
-              ))}
-            </div>
-
-            {/* Sort */}
-            <div className="relative">
-              <select
-                value={sortBy}
-                onChange={e => setSortBy(e.target.value as SortBy)}
-                className="input text-sm pr-8 appearance-none cursor-pointer text-muted"
-              >
-                <option value="location">Department order (default)</option>
-                <option value="name_asc">Name A→Z</option>
-                <option value="name_desc">Name Z→A</option>
-                <option value="date_new">Newest first</option>
-                <option value="date_old">Oldest first</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-
-            {anyFilter && (
-              <button onClick={clearFilters}
-                className="flex items-center gap-1 text-xs text-muted hover:text-primary px-2 py-1.5 rounded-lg hover:bg-surface-2">
-                <X className="w-3 h-3" /> Clear
+            {selectedSite && (
+              <button onClick={() => handleSiteChange('')}
+                className="hidden md:flex items-center gap-1 text-xs text-accent bg-accent/10 border border-accent/20 rounded-full px-2.5 py-1 shrink-0"
+                title="Show all sites">
+                {selectedSite} <X className="w-3 h-3" />
               </button>
             )}
 
-            <div className="ml-auto flex items-center gap-2">
-              <div className="flex items-center gap-0.5 bg-surface-2 border border-border rounded-lg px-1 py-1">
-                <button onClick={() => setZoom(z => Math.max(60, z - 10))}
-                  className="w-6 h-6 flex items-center justify-center rounded text-muted hover:text-primary hover:bg-surface transition-colors" title="Zoom out">
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-xs text-muted w-9 text-center tabular-nums">{zoom}%</span>
-                <button onClick={() => setZoom(z => Math.min(150, z + 10))}
-                  className="w-6 h-6 flex items-center justify-center rounded text-muted hover:text-primary hover:bg-surface transition-colors" title="Zoom in">
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <span className="text-muted text-xs">{filtered.length} record{filtered.length !== 1 ? 's' : ''}</span>
-              <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-1.5 text-sm px-4 py-2">
-                <Plus className="w-4 h-4" /> Add
+            <div className="ml-auto flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline text-muted text-xs">{filtered.length} record{filtered.length !== 1 ? 's' : ''}</span>
+              <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-1.5 text-sm px-3 sm:px-4 py-2">
+                <Plus className="w-4 h-4" /> <span className="hidden sm:inline">Add</span>
               </button>
             </div>
           </div>
 
+          {/* Filter panel (slides out from the left) + table */}
+          <div className="relative flex flex-1 min-h-[420px] gap-3">
+            {/* Tap-away backdrop on phones, where the panel floats over the table */}
+            {filtersOpen && (
+              <div className="absolute inset-0 z-[35] bg-black/40 rounded-2xl sm:hidden" onClick={() => setFiltersOpen(false)} />
+            )}
+            <aside
+              id="inventory-filters"
+              aria-hidden={!filtersOpen}
+              className={`absolute inset-y-0 left-0 z-40 w-72 max-w-[85%] sm:static sm:z-auto sm:max-w-none shrink-0
+                transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden
+                ${filtersOpen
+                  ? 'translate-x-0 opacity-100 sm:w-64'
+                  : '-translate-x-[110%] opacity-0 pointer-events-none sm:translate-x-0 sm:w-0 sm:-mr-3'}`}
+            >
+              <div className="card h-full w-72 max-w-full sm:w-64 overflow-y-auto p-4 space-y-5">
+
+                {/* Sites */}
+                {(siteObjects.length > 0 || isAdmin) && (
+                  <section>
+                    <p className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">Sites</p>
+                    <div className="space-y-0.5">
+                      <button
+                        onClick={() => handleSiteChange('')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors ${
+                          selectedSite === '' ? 'bg-accent/12 text-accent' : 'text-muted hover:text-primary hover:bg-surface-2'
+                        }`}
+                      >
+                        All <span className="text-xs opacity-60">{devices.length}</span>
+                      </button>
+                      {siteObjects.map(site =>
+                        editingSiteId === site.id ? (
+                          <div key={site.id} className="flex items-center gap-1 py-1">
+                            <input
+                              value={editingSiteName}
+                              onChange={e => setEditingSiteName(e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter') handleRenameSite(); if (e.key === 'Escape') setEditingSiteId(null) }}
+                              className="input text-sm py-1 h-8 flex-1 min-w-0"
+                              autoFocus
+                            />
+                            <button onClick={handleRenameSite} disabled={siteSaving}
+                              className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
+                              {siteSaving ? '…' : 'Save'}
+                            </button>
+                            <button onClick={() => setEditingSiteId(null)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
+                          </div>
+                        ) : (
+                          <div key={site.id} className="relative group/site">
+                            <button
+                              onClick={() => handleSiteChange(site.name)}
+                              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors ${
+                                selectedSite === site.name ? 'bg-accent/12 text-accent' : 'text-muted hover:text-primary hover:bg-surface-2'
+                              }`}
+                            >
+                              <span className="truncate">{site.name}</span>
+                              <span className={`text-xs opacity-60 ${isAdmin ? 'mr-5' : ''}`}>{countFor(site.name)}</span>
+                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={e => { e.stopPropagation(); setEditingSiteId(site.id); setEditingSiteName(site.name) }}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-muted hover:text-accent sm:opacity-0 group-hover/site:opacity-100 transition-opacity"
+                                title="Rename site"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        )
+                      )}
+                      {isAdmin && (
+                        addingSite ? (
+                          <div className="flex items-center gap-1 py-1">
+                            <input
+                              value={newSiteName}
+                              onChange={e => setNewSiteName(e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter') handleAddSite(); if (e.key === 'Escape') setAddingSite(false) }}
+                              placeholder="Site name…"
+                              className="input text-sm py-1 h-8 flex-1 min-w-0"
+                              autoFocus
+                            />
+                            <button onClick={handleAddSite} disabled={siteSaving}
+                              className="text-xs px-2 py-1 text-accent hover:opacity-80 disabled:opacity-50">
+                              {siteSaving ? '…' : 'Add'}
+                            </button>
+                            <button onClick={() => setAddingSite(false)} className="text-xs px-1 py-1 text-muted hover:text-primary">✕</button>
+                          </div>
+                        ) : (
+                          <button onClick={() => { setAddingSite(true); setNewSiteName('') }}
+                            className="w-full flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm text-muted hover:text-accent hover:bg-surface-2 transition-colors">
+                            <Plus className="w-3.5 h-3.5" /> Add Site
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {/* Categories */}
+                <section className="space-y-2">
+                  <p className="text-[10px] uppercase tracking-wider text-muted font-semibold">Filter by</p>
+                  <Sel value={filterLocation} onChange={setFilterLocation} options={locationOptions} placeholder="Department" />
+                  <Sel value={filterBrand}    onChange={setFilterBrand}    options={options.brands}   placeholder="Brand" />
+                  <Sel value={filterOS}       onChange={setFilterOS}       options={options.os}       placeholder="OS" />
+                </section>
+
+                <section>
+                  <p className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">Device type</p>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['', 'laptop', 'pc', 'both'] as DType[]).map(t => (
+                      <button key={t} onClick={() => setFilterType(t)}
+                        className={`px-2 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                          filterType === t ? 'bg-accent text-white' : 'bg-surface-2 text-muted hover:text-primary'
+                        }`}
+                      >{t === '' ? 'All' : t === 'laptop' ? 'Laptop' : t === 'pc' ? 'PC' : 'Both'}</button>
+                    ))}
+                  </div>
+                </section>
+
+                <section>
+                  <p className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">Sort</p>
+                  <div className="relative">
+                    <select
+                      value={sortBy}
+                      onChange={e => setSortBy(e.target.value as SortBy)}
+                      className="input text-sm pr-8 appearance-none cursor-pointer text-muted"
+                    >
+                      <option value="location">Department order (default)</option>
+                      <option value="name_asc">Name A→Z</option>
+                      <option value="name_desc">Name Z→A</option>
+                      <option value="date_new">Newest first</option>
+                      <option value="date_old">Oldest first</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                </section>
+
+                <section>
+                  <p className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">Table zoom</p>
+                  <div className="flex items-center justify-between gap-0.5 bg-surface-2 border border-border rounded-lg px-1 py-1">
+                    <button onClick={() => setZoom(z => Math.max(60, z - 10))}
+                      className="w-7 h-7 flex items-center justify-center rounded text-muted hover:text-primary hover:bg-surface transition-colors" title="Zoom out">
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-xs text-muted tabular-nums">{zoom}%</span>
+                    <button onClick={() => setZoom(z => Math.min(150, z + 10))}
+                      className="w-7 h-7 flex items-center justify-center rounded text-muted hover:text-primary hover:bg-surface transition-colors" title="Zoom in">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </section>
+
+                {(anyFilter || selectedSite || sortBy !== 'location') && (
+                  <button onClick={() => { clearFilters(); handleSiteChange(''); setSortBy('location') }}
+                    className="w-full flex items-center justify-center gap-1.5 text-xs text-muted hover:text-primary px-3 py-2 rounded-lg border border-border hover:bg-surface-2">
+                    <X className="w-3 h-3" /> Clear all
+                  </button>
+                )}
+              </div>
+            </aside>
+
           {/* Table */}
-          <div className="card flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="card flex-1 min-w-0 flex flex-col overflow-hidden">
             <div ref={tableScrollRef} className="overflow-auto flex-1 min-h-0">
               <table className="w-full text-sm whitespace-nowrap" style={{ zoom: zoom / 100 }}>
                 <thead>
@@ -515,6 +582,7 @@ export default function Inventory() {
               {filtered.length} record{filtered.length !== 1 ? 's' : ''}
               {selectedSite ? ` in ${selectedSite}` : ''}
             </p>
+          </div>
           </div>
         </div>
       )}

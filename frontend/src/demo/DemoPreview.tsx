@@ -38,7 +38,7 @@ function Guard({ role, allowed, children }: { role: string; allowed?: Set<string
 function AddressBar() {
   const { pathname } = useLocation()
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-surface/90 shrink-0">
+    <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 border-b border-border bg-surface/90 shrink-0">
       <div className="flex gap-1.5 shrink-0">
         <span className="w-2.5 h-2.5 rounded-full bg-red-400/60" />
         <span className="w-2.5 h-2.5 rounded-full bg-amber-400/60" />
@@ -123,7 +123,7 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex items-center justify-center p-3 pt-16 sm:p-6 sm:pt-16 transition-colors duration-500 ${
+      className={`fixed inset-0 z-40 flex items-center justify-center p-1.5 pt-14 sm:p-6 sm:pt-16 transition-colors duration-500 ${
         visible ? 'bg-black/55 backdrop-blur-sm' : 'bg-transparent pointer-events-none'
       }`}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
@@ -137,8 +137,8 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
         aria-label="Interactive site preview"
       >
         {/* Header: title + user picker */}
-        <div className="px-3 sm:px-4 pt-3 pb-2.5 border-b border-border shrink-0">
-          <div className="flex items-center gap-2 mb-2.5">
+        <div className="px-2.5 sm:px-4 pt-2 sm:pt-3 pb-2 sm:pb-2.5 border-b border-border shrink-0">
+          <div className="flex items-center gap-2 mb-2 sm:mb-2.5">
             <Sparkles className="w-4 h-4 text-accent shrink-0" />
             <p className="text-primary text-sm font-semibold">Interactive preview</p>
             <p className="hidden md:block text-muted text-xs truncate">
@@ -165,7 +165,7 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
                   aria-selected={active}
                   onClick={() => setRole(a.role)}
                   title={a.blurb}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm whitespace-nowrap border transition-all shrink-0 ${
+                  className={`flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-sm whitespace-nowrap border transition-all shrink-0 ${
                     active
                       ? 'bg-accent/12 text-accent border-accent/30 shadow-glow-sm'
                       : 'text-muted border-border hover:text-primary hover:bg-surface-2'
