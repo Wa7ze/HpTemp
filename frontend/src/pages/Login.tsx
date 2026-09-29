@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import { Monitor, Loader2, AlertCircle } from 'lucide-react'
+import { Monitor, Loader2, AlertCircle, Eye } from 'lucide-react'
+import { landingPath } from '../lib/roles'
+import DemoPreview from '../demo/DemoPreview'
 
 export default function Login() {
   const { login } = useAuth()
@@ -9,6 +11,25 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  // Interactive preview: mounted while open (plus its exit animation), then removed
+  // so the real sign-in never goes through the mock backend.
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewMounted, setPreviewMounted] = useState(false)
+  const [previewVisible, setPreviewVisible] = useState(false)
+  const closePreview = useCallback(() => setPreviewOpen(false), [])
+
+  useEffect(() => {
+    if (previewOpen) {
+      setPreviewMounted(true)
+      // Let the panel render off-screen first so it can slide in
+      const raf = requestAnimationFrame(() => requestAnimationFrame(() => setPreviewVisible(true)))
+      return () => cancelAnimationFrame(raf)
+    }
+    setPreviewVisible(false)
+    const t = setTimeout(() => setPreviewMounted(false), 500)
+    return () => clearTimeout(t)
+  }, [previewOpen])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -16,7 +37,7 @@ export default function Login() {
     try {
       const loggedInUser = await login(email, password)
       // Full page redirect so localStorage is read fresh on mount — no state timing issues
-      window.location.href = loggedInUser.role === 'Admin' ? '/dashboard' : '/tickets'
+      window.location.href = landingPath(loggedInUser.role)
     } catch {
       setError('Invalid credentials. Please try again.')
     } finally {
@@ -44,7 +65,29 @@ export default function Login() {
         }}
       />
 
-      <div className="w-full max-w-md relative z-10">
+      {/* Preview toggle — top right */}
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(o => !o)}
+        aria-pressed={previewOpen}
+        className="fixed top-4 right-4 z-50 flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-full text-sm font-medium
+                   bg-surface/80 border border-border backdrop-blur-md shadow-card hover:border-accent/40 transition-colors"
+      >
+        <Eye className={`w-4 h-4 transition-colors ${previewOpen ? 'text-accent' : 'text-muted'}`} />
+        <span className={previewOpen ? 'text-primary' : 'text-muted'}>Preview</span>
+        <span className={`relative w-9 h-5 rounded-full transition-colors duration-300 ${previewOpen ? 'bg-accent' : 'bg-surface-3 border border-border-2'}`}>
+          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-300 ${previewOpen ? 'translate-x-4' : ''}`} />
+        </span>
+      </button>
+
+      {previewMounted && <DemoPreview visible={previewVisible} onClose={closePreview} />}
+
+      <div
+        className={`w-full max-w-md relative z-10 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          previewOpen ? 'translate-x-[60vw] opacity-0 pointer-events-none' : ''
+        }`}
+        aria-hidden={previewOpen}
+      >
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">
           <div className="w-16 h-16 rounded-2xl bg-accent-gradient flex items-center justify-center shadow-glow mb-4">

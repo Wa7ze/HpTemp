@@ -11,7 +11,7 @@ import ProfileModal from './ProfileModal'
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string }
 
 export default function Layout({ children, title, subtitle }: LayoutProps) {
-  const { user, logout, isAdmin } = useAuth()
+  const { user, logout, isAdmin, isDemo } = useAuth()
   const direction = useNavDirection()
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -28,7 +28,7 @@ export default function Layout({ children, title, subtitle }: LayoutProps) {
     })
   }, [])
 
-  const handleLogout = () => { logout(); window.location.href = '/login' }
+  const handleLogout = () => { logout(); if (!isDemo) window.location.href = '/login' }
 
   const navItems: { to: string; icon: any; label: string; badge?: number }[] = [
     ...(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'].includes(role) ? [

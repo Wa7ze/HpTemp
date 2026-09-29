@@ -11,11 +11,7 @@ import Sessions from './pages/Sessions'
 import InfoUpdates from './pages/InfoUpdates'
 import ChangePasswordModal from './components/ChangePasswordModal'
 import FirstLoginProfileModal from './components/FirstLoginProfileModal'
-
-const DASHBOARD_ROLES  = new Set(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'])
-const INVENTORY_ROLES  = new Set(['Admin', 'IT Support', 'Network'])
-const SESSIONS_ROLES   = new Set(['Admin', 'IT Support'])
-const INFO_UPDATE_ROLES = new Set(['Admin', 'IT Support'])
+import { DASHBOARD_ROLES, INVENTORY_ROLES, SESSIONS_ROLES, INFO_UPDATE_ROLES } from './lib/roles'
 
 function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: Set<string> }) {
   const token = localStorage.getItem('token')

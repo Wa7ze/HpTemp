@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import api from '../lib/api'
 
-interface User {
+export interface User {
   id: number
   name: string
   email: string
@@ -10,7 +10,7 @@ interface User {
   must_change_password: boolean
 }
 
-interface AuthContextType {
+export interface AuthContextType {
   user: User | null
   token: string | null
   login: (email: string, password: string) => Promise<User>
@@ -20,6 +20,7 @@ interface AuthContextType {
   isPrivileged: boolean  // can close tickets, see all tickets
   isEditor: boolean      // can edit tickets + set priority (Admin, IT Support)
   userDept: string | null  // the department this user's role maps to
+  isDemo?: boolean         // true inside the login-page preview (mock data, no backend)
 }
 
 // Roles allowed to close tickets
@@ -29,14 +30,14 @@ export const CLOSER_ROLES = new Set(['Admin', 'IT Support', 'Network', 'Odoo', '
 export const EDITOR_ROLES = new Set(['Admin', 'IT Support'])
 
 // Maps a user's role to their primary department tab
-const ROLE_TO_DEPT: Record<string, string> = {
+export const ROLE_TO_DEPT: Record<string, string> = {
   'IT Support': 'IT Support',
   'Network':    'Network',
   'Odoo':       'Odoo',
   'ERP':        'Odoo',
 }
 
-const AuthContext = createContext<AuthContextType>(null!)
+export const AuthContext = createContext<AuthContextType>(null!)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {

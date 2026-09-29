@@ -108,4 +108,8 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+
+  /* Login-page preview: the real pages size themselves to the viewport — fit them to the frame instead */
+  .demo-frame .h-screen     { height: 100%; }
+  .demo-frame .min-h-screen { min-height: 100%; }
 }

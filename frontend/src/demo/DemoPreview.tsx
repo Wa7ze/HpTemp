@@ -1,0 +1,205 @@
+import { useEffect, useState } from 'react'
+import {
+  MemoryRouter, Routes, Route, Navigate, useLocation,
+  UNSAFE_LocationContext, UNSAFE_RouteContext,
+} from 'react-router-dom'
+import {
+  ShieldCheck, Wrench, Wifi, HardDrive, Database, User as UserIcon,
+  RotateCcw, X, Lock, LogOut, Sparkles,
+} from 'lucide-react'
+import { AuthContext, CLOSER_ROLES, EDITOR_ROLES, ROLE_TO_DEPT, type User } from '../contexts/AuthContext'
+import { NavigationProvider } from '../contexts/NavigationContext'
+import { setDemoMode } from '../lib/api'
+import { DASHBOARD_ROLES, INVENTORY_ROLES, SESSIONS_ROLES, INFO_UPDATE_ROLES, landingPath } from '../lib/roles'
+import { DEMO_ACCOUNTS } from './mockData'
+import { getDemoUser, resetDemoData, setDemoUser } from './mockAdapter'
+import Dashboard from '../pages/Dashboard'
+import Inventory from '../pages/Inventory'
+import Clearances from '../pages/Clearances'
+import Tickets from '../pages/Tickets'
+import Sessions from '../pages/Sessions'
+import InfoUpdates from '../pages/InfoUpdates'
+
+const ROLE_ICONS: Record<string, typeof UserIcon> = {
+  'Admin':      ShieldCheck,
+  'IT Support': Wrench,
+  'Network':    Wifi,
+  'Odoo':       HardDrive,
+  'ERP':        Database,
+  'Employee':   UserIcon,
+}
+
+function Guard({ role, allowed, children }: { role: string; allowed?: Set<string>; children: React.ReactNode }) {
+  if (allowed && !allowed.has(role)) return <Navigate to="/tickets" replace />
+  return <>{children}</>
+}
+
+// Fake browser address bar so it's clear which page of the real site is showing
+function AddressBar() {
+  const { pathname } = useLocation()
+  return (
+    <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-surface/90 shrink-0">
+      <div className="flex gap-1.5 shrink-0">
+        <span className="w-2.5 h-2.5 rounded-full bg-red-400/60" />
+        <span className="w-2.5 h-2.5 rounded-full bg-amber-400/60" />
+        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/60" />
+      </div>
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-surface-2 border border-border rounded-lg px-2.5 py-1 text-xs text-muted">
+        <Lock className="w-3 h-3 shrink-0" />
+        <span className="truncate">it-portal{pathname}</span>
+      </div>
+      <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-accent/80 font-semibold shrink-0">Mock data</span>
+    </div>
+  )
+}
+
+function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User) => void; onSignOut: () => void }) {
+  const role = user.role
+  return (
+    <AuthContext.Provider value={{
+      user, token: 'demo', setUser,
+      login: async () => user,
+      logout: onSignOut,
+      isAdmin:      role === 'Admin',
+      isPrivileged: CLOSER_ROLES.has(role),
+      isEditor:     EDITOR_ROLES.has(role),
+      userDept:     ROLE_TO_DEPT[role] ?? null,
+      isDemo:       true,
+    }}>
+      {/* Detach from the outer BrowserRouter so the preview navigates on its own, without touching the real URL */}
+      <UNSAFE_LocationContext.Provider value={null as any}>
+        <UNSAFE_RouteContext.Provider value={{ outlet: null, matches: [], isDataRoute: false }}>
+          <MemoryRouter initialEntries={[landingPath(role)]}>
+            <NavigationProvider>
+              <div className="flex flex-col h-full">
+                <AddressBar />
+                <div className="flex-1 min-h-0">
+                  <Routes>
+                    <Route path="/dashboard"    element={<Guard role={role} allowed={DASHBOARD_ROLES}><Dashboard /></Guard>} />
+                    <Route path="/inventory"    element={<Guard role={role} allowed={INVENTORY_ROLES}><Inventory /></Guard>} />
+                    <Route path="/clearances"   element={<Guard role={role} allowed={INVENTORY_ROLES}><Clearances /></Guard>} />
+                    <Route path="/sessions"     element={<Guard role={role} allowed={SESSIONS_ROLES}><Sessions /></Guard>} />
+                    <Route path="/info-updates" element={<Guard role={role} allowed={INFO_UPDATE_ROLES}><InfoUpdates /></Guard>} />
+                    <Route path="/tickets"      element={<Tickets />} />
+                    <Route path="*"             element={<Navigate to="/tickets" replace />} />
+                  </Routes>
+                </div>
+              </div>
+            </NavigationProvider>
+          </MemoryRouter>
+        </UNSAFE_RouteContext.Provider>
+      </UNSAFE_LocationContext.Provider>
+    </AuthContext.Provider>
+  )
+}
+
+export default function DemoPreview({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const [role, setRole] = useState(DEMO_ACCOUNTS[0].role)
+  const [user, setUser] = useState<User | null>(null)
+  const [signedOut, setSignedOut] = useState(false)
+  const [resetCount, setResetCount] = useState(0)
+
+  // Route all API calls to the mock backend while the preview exists
+  useEffect(() => {
+    setDemoMode(true)
+    return () => setDemoMode(false)
+  }, [])
+
+  useEffect(() => {
+    const account = DEMO_ACCOUNTS.find(a => a.role === role)!
+    setDemoUser(account.userId)
+    const u = getDemoUser(account.userId)
+    setUser(u ? { id: u.id, name: u.name, email: u.email, role: u.role, location: u.location, must_change_password: false } : null)
+    setSignedOut(false)
+  }, [role, resetCount])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const reset = () => { resetDemoData(); setResetCount(c => c + 1) }
+
+  return (
+    <div
+      className={`fixed inset-0 z-40 flex items-center justify-center p-3 pt-16 sm:p-6 sm:pt-16 transition-colors duration-500 ${
+        visible ? 'bg-black/55 backdrop-blur-sm' : 'bg-transparent pointer-events-none'
+      }`}
+      onClick={e => { if (e.target === e.currentTarget) onClose() }}
+    >
+      <div
+        className={`card flex flex-col w-full h-full sm:w-[80vw] sm:h-[80vh] max-w-[1600px] overflow-hidden shadow-card-lg
+          transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]
+          ${visible ? 'translate-x-0 opacity-100' : '-translate-x-[120vw] opacity-0'}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Interactive site preview"
+      >
+        {/* Header: title + user picker */}
+        <div className="px-3 sm:px-4 pt-3 pb-2.5 border-b border-border shrink-0">
+          <div className="flex items-center gap-2 mb-2.5">
+            <Sparkles className="w-4 h-4 text-accent shrink-0" />
+            <p className="text-primary text-sm font-semibold">Interactive preview</p>
+            <p className="hidden md:block text-muted text-xs truncate">
+              — pick a user to see the portal as they would. Everything runs on sample data in your browser.
+            </p>
+            <div className="ml-auto flex items-center gap-1 shrink-0">
+              <button onClick={reset} className="btn-ghost px-2.5 py-1.5 text-xs flex items-center gap-1.5" title="Reset sample data">
+                <RotateCcw className="w-3.5 h-3.5" /><span className="hidden sm:inline">Reset</span>
+              </button>
+              <button onClick={onClose} className="btn-ghost p-1.5" aria-label="Close preview">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto scrollbar-none" role="tablist">
+            {DEMO_ACCOUNTS.map(a => {
+              const Icon = ROLE_ICONS[a.role] ?? UserIcon
+              const active = a.role === role
+              return (
+                <button
+                  key={a.role}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setRole(a.role)}
+                  title={a.blurb}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm whitespace-nowrap border transition-all shrink-0 ${
+                    active
+                      ? 'bg-accent/12 text-accent border-accent/30 shadow-glow-sm'
+                      : 'text-muted border-border hover:text-primary hover:bg-surface-2'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="font-medium">{a.role}</span>
+                  <span className={`hidden xl:inline text-xs ${active ? 'text-accent/70' : 'text-muted-2'}`}>· {a.blurb}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* The site itself. `transform` makes fixed-position modals/menus stay inside this frame. */}
+        <div className="demo-frame relative flex-1 min-h-0 bg-bg" style={{ transform: 'translateZ(0)' }}>
+          {signedOut ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-6">
+              <LogOut className="w-10 h-10 text-muted/40" />
+              <p className="text-primary font-medium">Signed out of the preview</p>
+              <button onClick={() => setSignedOut(false)} className="btn-primary text-sm">
+                Sign back in as {role}
+              </button>
+            </div>
+          ) : user && (
+            <DemoSite
+              key={`${role}-${resetCount}`}
+              user={user}
+              setUser={setUser}
+              onSignOut={() => setSignedOut(true)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
