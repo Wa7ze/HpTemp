@@ -13,10 +13,11 @@ import { qk, useDevices, useOptions, useSites, useSiteMutations } from '../lib/q
 import { useDebouncedValue } from '../lib/useDebouncedValue'
 import { Select } from '../components/ui/form'
 import { Tabs, CountBadge } from '../components/ui/misc'
-import { AnimatePresence, motion, type Variants } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { Skeleton, InventoryRowsSkeleton, ScanBeam } from '../components/ui/Skeleton'
 import { CountLabel } from '../components/ui/Count'
-import { useSkeleton, EASE, fromStart, viewVariants, dur, layoutTransition } from '../lib/motion'
+import { useSkeleton, viewVariants, dur } from '../lib/motion'
+import { useListTransition } from '../lib/useListTransition'
 import Modal from '../components/ui/Modal'
 import { Attachments } from '../components/ui/Files'
 import type { Device } from '../lib/types'
@@ -39,31 +40,6 @@ function locationRank(loc: string | null): number {
 }
 
 const ROW_HEIGHT = 57
-const FILTER_ANIM_MS = 900
-
-// Rows only animate right after the filters/sort change (or the first reveal), never while scrolling
-const deviceRowVariants: Variants = {
-  hidden: () => ({ opacity: 0, x: fromStart(20) }),
-  show: (i: number) => ({ opacity: 1, x: 0, transition: { duration: dur(0.34), ease: EASE, delay: Math.min(i, 18) * dur(0.022) } }),
-  exit: (animating: boolean) => animating
-    ? { opacity: 0, scale: 0.98, transition: { duration: dur(0.16) } }
-    : { opacity: 1, transition: { duration: 0 } },
-}
-
-/** True for a moment after `key` changes (and right after mount), so lists animate only when filtered. */
-function useChangeWindow(key: string, ms: number) {
-  const prev = useRef<string | null>(null)
-  const until = useRef(0)
-  const [, rerender] = useState(0)
-  if (key !== prev.current) { prev.current = key; until.current = performance.now() + ms }
-  const active = performance.now() < until.current
-  useEffect(() => {
-    if (!active) return
-    const id = setTimeout(() => rerender(n => n + 1), until.current - performance.now() + 20)
-    return () => clearTimeout(id)
-  })
-  return active
-}
 
 function FilterSelect({ value, onChange, options, placeholder }: {
   value: string; onChange: (v: string) => void; options: string[]; placeholder: string
@@ -82,15 +58,14 @@ const cell = (v: string | null | undefined, mono = false) =>
 
 // ── One table row; memoised so typing in search only re-renders changed rows ─
 const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
-  d: Device; index: number; showSiteCol: boolean; isAdmin: boolean; animating: boolean; order: number
+  d: Device; index: number; showSiteCol: boolean; isAdmin: boolean; leaving: boolean
   onEdit: (d: Device) => void; onClear: (d: Device) => void; onDocs: (d: Device) => void; onKey: (d: Device) => void
-}>(function DeviceRow({ d, index, showSiteCol, isAdmin, animating, order, onEdit, onClear, onDocs, onKey }, ref) {
+}>(function DeviceRow({ d, index, showSiteCol, isAdmin, leaving, onEdit, onClear, onDocs, onKey }, ref) {
   const { t, lang } = useLang()
   const role = d.assigned_user?.role
   return (
-    <motion.tr ref={ref} data-index={index} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group"
-      layout={animating ? 'position' : false} transition={layoutTransition}
-      variants={deviceRowVariants} custom={order} initial={animating ? 'hidden' : false} animate="show" exit="exit">
+    <tr ref={ref} data-index={index} data-id={d.id} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group"
+      style={leaving ? { opacity: 0, transition: `opacity ${dur(0.15)}s ease` } : undefined}>
       <td className="px-3 py-3">
         {role ? <span className={`badge ${roleBadge(role)}`}>{roleLabel(role, lang)}</span> : <span className="text-muted-2">—</span>}
       </td>
@@ -137,7 +112,7 @@ const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
           </div>
         </div>
       </td>
-    </motion.tr>
+    </tr>
   )
 }))
 
@@ -304,14 +279,16 @@ export default function Inventory() {
     return result
   }, [devices, selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy])
 
-  // Rows glide to their new places for a moment after any filter/sort change (and on first reveal)
-  const animating = useChangeWindow(
-    [loading, selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy].join('|'), FILTER_ANIM_MS)
+  const scale = zoom / 100
+  // Filter/sort change: non-matching rows fade out, then matching rows slide up into place
+  const { shown, leaving } = useListTransition(filtered, {
+    filterKey: [selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy].join('|'),
+    paused: loading, scrollRef: tableScrollRef, scale,
+  })
 
   // Only the rows in (and just around) the viewport are in the DOM
-  const scale = zoom / 100
   const virtualizer = useVirtualizer({
-    count: filtered.length,
+    count: shown.length,
     getScrollElement: () => tableScrollRef.current,
     estimateSize: () => ROW_HEIGHT * scale,
     overscan: 10,
@@ -452,7 +429,7 @@ export default function Inventory() {
 
               {/* Table */}
               <div className="card flex-1 min-w-0 flex flex-col overflow-hidden">
-                <motion.div ref={tableScrollRef} layoutScroll className="relative overflow-auto flex-1 min-h-0">
+                <div ref={tableScrollRef} className="relative overflow-auto flex-1 min-h-0">
                   {loading && <ScanBeam />}
                   <table className="w-full text-sm whitespace-nowrap" style={{ zoom: scale }}>
                     <thead>
@@ -478,7 +455,7 @@ export default function Inventory() {
                     <tbody>
                       {loading ? (
                         <InventoryRowsSkeleton cols={colCount} />
-                      ) : filtered.length === 0 ? (
+                      ) : shown.length === 0 ? (
                         <tr><td colSpan={colCount} className="text-center py-16">
                           <ServerCrash className="w-8 h-8 text-muted mx-auto mb-2" />
                           <p className="text-muted text-sm">{anyFilter ? t('inventory.noMatch') : t('inventory.noDevices')}</p>
@@ -486,20 +463,18 @@ export default function Inventory() {
                       ) : (
                         <>
                           {padTop > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padTop, padding: 0 }} /></tr>}
-                          <AnimatePresence initial={false} custom={animating}>
-                            {vItems.map(vi => (
-                              <DeviceRow key={filtered[vi.index].id} ref={virtualizer.measureElement} index={vi.index}
-                                d={filtered[vi.index]} showSiteCol={showSiteCol} isAdmin={isAdmin}
-                                animating={animating && zoom === 100} order={vi.index - (vItems[0]?.index ?? 0)}
-                                onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
-                            ))}
-                          </AnimatePresence>
+                          {vItems.map(vi => (
+                            <DeviceRow key={shown[vi.index].id} ref={virtualizer.measureElement} index={vi.index}
+                              d={shown[vi.index]} showSiteCol={showSiteCol} isAdmin={isAdmin}
+                              leaving={!!leaving?.has(shown[vi.index].id)}
+                              onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
+                          ))}
                           {padBottom > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padBottom, padding: 0 }} /></tr>}
                         </>
                       )}
                     </tbody>
                   </table>
-                </motion.div>
+                </div>
                 <p className="text-muted text-xs px-4 py-2.5 border-t border-border tabular">
                   <CountLabel template={t('inventory.recordCount')} value={filtered.length} />
                   {selectedSite && <> · <span dir="auto">{selectedSite}</span></>}
