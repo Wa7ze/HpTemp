@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import {
   MemoryRouter, Routes, Route, Navigate, useLocation,
@@ -14,15 +14,17 @@ import { roleLabel } from '../lib/labels'
 import { useLang } from '../i18n'
 import { NavigationProvider } from '../contexts/NavigationContext'
 import { setDemoMode } from '../lib/api'
-import { DASHBOARD_ROLES, INVENTORY_ROLES, SESSIONS_ROLES, INFO_UPDATE_ROLES, landingPath } from '../lib/roles'
+import { landingPath } from '../lib/roles'
+import { PAGES } from '../lib/pages'
+import { setPreviewMotion } from '../lib/motion'
 import { DEMO_ACCOUNTS } from './mockData'
 import { getDemoUser, resetDemoData, setDemoUser } from './mockAdapter'
-import Dashboard from '../pages/Dashboard'
-import Inventory from '../pages/Inventory'
-import Clearances from '../pages/Clearances'
-import Tickets from '../pages/Tickets'
-import Sessions from '../pages/Sessions'
-import InfoUpdates from '../pages/InfoUpdates'
+
+// The preview renders a real desktop-sized window and scales it to fit the frame,
+// so every page lays out exactly as it does in production.
+// At least 1440×860 (a typical laptop window); a wider or taller frame shows a bigger window.
+const DESKTOP_WIDTH = 1440
+const DESKTOP_HEIGHT = 860
 
 const ROLE_ICONS: Record<string, typeof UserIcon> = {
   'Admin':      ShieldCheck,
@@ -58,6 +60,35 @@ function AddressBar() {
   )
 }
 
+/** Lays the site out at a real desktop width, then shrinks it to fit the available space. */
+function ScaledDesktop({ children }: { children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ scale: 1, width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT })
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => {
+      const w = el.clientWidth, h = el.clientHeight
+      if (!w || !h) return
+      const scale = Math.min(w / DESKTOP_WIDTH, h / DESKTOP_HEIGHT)
+      setSize({ scale, width: w / scale, height: h / scale })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div ref={box} className="relative flex-1 min-h-0 overflow-hidden">
+      {/* `transform` also keeps fixed-position modals and menus inside this window */}
+      <div className="demo-desktop absolute top-0 start-0 origin-top-left rtl:origin-top-right"
+        style={{ width: size.width, height: size.height, transform: `scale(${size.scale})` }}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User) => void; onSignOut: () => void }) {
   const role = user.role
   // Own cache per preview session, so one demo role never sees another's cached data
@@ -78,17 +109,17 @@ function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User)
             <NavigationProvider>
               <div className="flex flex-col h-full">
                 <AddressBar />
-                <div className="flex-1 min-h-0">
-                  <Routes>
-                    <Route path="/dashboard"    element={<Guard role={role} allowed={DASHBOARD_ROLES}><Dashboard /></Guard>} />
-                    <Route path="/inventory"    element={<Guard role={role} allowed={INVENTORY_ROLES}><Inventory /></Guard>} />
-                    <Route path="/clearances"   element={<Guard role={role} allowed={INVENTORY_ROLES}><Clearances /></Guard>} />
-                    <Route path="/sessions"     element={<Guard role={role} allowed={SESSIONS_ROLES}><Sessions /></Guard>} />
-                    <Route path="/info-updates" element={<Guard role={role} allowed={INFO_UPDATE_ROLES}><InfoUpdates /></Guard>} />
-                    <Route path="/tickets"      element={<Tickets />} />
-                    <Route path="*"             element={<Navigate to="/tickets" replace />} />
-                  </Routes>
-                </div>
+                <ScaledDesktop>
+                  <Suspense fallback={null}>
+                    <Routes>
+                      {/* Same page list as production (lib/pages.ts) */}
+                      {PAGES.map(({ path, roles, Component }) => (
+                        <Route key={path} path={path} element={<Guard role={role} allowed={roles}><Component /></Guard>} />
+                      ))}
+                      <Route path="*" element={<Navigate to="/tickets" replace />} />
+                    </Routes>
+                  </Suspense>
+                </ScaledDesktop>
               </div>
             </NavigationProvider>
           </MemoryRouter>
@@ -105,11 +136,15 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
   const [user, setUser] = useState<User | null>(null)
   const [signedOut, setSignedOut] = useState(false)
   const [resetCount, setResetCount] = useState(0)
+  // Faster, lighter animations inside the preview (set before the pages first render)
+  useState(() => setPreviewMotion(true))
 
   // Route all API calls to the mock backend while the preview exists
   useEffect(() => {
     setDemoMode(true)
-    return () => setDemoMode(false)
+    setPreviewMotion(true)
+    document.documentElement.classList.add('demo-open')
+    return () => { setDemoMode(false); setPreviewMotion(false); document.documentElement.classList.remove('demo-open') }
   }, [])
 
   useEffect(() => {
@@ -185,8 +220,8 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
           </div>
         </div>
 
-        {/* The site itself. `transform` makes fixed-position modals/menus stay inside this frame. */}
-        <div className="demo-frame relative flex-1 min-h-0 bg-bg" style={{ transform: 'translateZ(0)' }}>
+        {/* The site itself, rendered as a scaled desktop window (see ScaledDesktop) */}
+        <div className="demo-frame relative flex-1 min-h-0 flex flex-col bg-bg">
           {signedOut ? (
             <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-6">
               <LogOut className="w-10 h-10 text-muted/40" />

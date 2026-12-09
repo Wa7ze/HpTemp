@@ -3,27 +3,13 @@ import { lazy, Suspense, useState, useEffect } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { NavigationProvider } from './contexts/NavigationContext'
-import { DASHBOARD_ROLES, INVENTORY_ROLES, SESSIONS_ROLES, INFO_UPDATE_ROLES } from './lib/roles'
+import { PAGES } from './lib/pages'
 import { makeQueryClient } from './lib/queries'
 import { ShellSkeleton } from './components/ui/Skeleton'
 import Toaster from './components/ui/Toaster'
 
-// Each page is its own JS chunk, downloaded the first time it is visited
-const pageLoaders = {
-  dashboard:   () => import('./pages/Dashboard'),
-  inventory:   () => import('./pages/Inventory'),
-  clearances:  () => import('./pages/Clearances'),
-  tickets:     () => import('./pages/Tickets'),
-  sessions:    () => import('./pages/Sessions'),
-  infoUpdates: () => import('./pages/InfoUpdates'),
-}
+// Each page is its own JS chunk, downloaded the first time it is visited (list in lib/pages.ts)
 const Login       = lazy(() => import('./pages/Login'))
-const Dashboard   = lazy(pageLoaders.dashboard)
-const Inventory   = lazy(pageLoaders.inventory)
-const Clearances  = lazy(pageLoaders.clearances)
-const Tickets     = lazy(pageLoaders.tickets)
-const Sessions    = lazy(pageLoaders.sessions)
-const InfoUpdates = lazy(pageLoaders.infoUpdates)
 const ChangePasswordModal    = lazy(() => import('./components/ChangePasswordModal'))
 const FirstLoginProfileModal = lazy(() => import('./components/FirstLoginProfileModal'))
 
@@ -43,15 +29,8 @@ function usePrefetchPages() {
   useEffect(() => {
     if (!user) return
     const role = user.role
-    const wanted = [
-      pageLoaders.tickets,
-      DASHBOARD_ROLES.has(role) && pageLoaders.dashboard,
-      INVENTORY_ROLES.has(role) && pageLoaders.inventory,
-      INVENTORY_ROLES.has(role) && pageLoaders.clearances,
-      SESSIONS_ROLES.has(role) && pageLoaders.sessions,
-      INFO_UPDATE_ROLES.has(role) && pageLoaders.infoUpdates,
-    ].filter(Boolean) as (() => Promise<unknown>)[]
-    const run = () => wanted.forEach(load => load().catch(() => {}))
+    const wanted = PAGES.filter(p => !p.roles || p.roles.has(role))
+    const run = () => wanted.forEach(p => p.load().catch(() => {}))
     const idle = (window as any).requestIdleCallback
     const id = idle ? idle(run, { timeout: 5000 }) : setTimeout(run, 2500)
     return () => { (window as any).cancelIdleCallback?.(id); clearTimeout(id) }
@@ -105,12 +84,9 @@ export default function App() {
               <Suspense fallback={<ShellSkeleton />}>
                 <Routes>
                   <Route path="/login"        element={<Login />} />
-                  <Route path="/dashboard"    element={<ProtectedRoute allowedRoles={DASHBOARD_ROLES}><Dashboard /></ProtectedRoute>} />
-                  <Route path="/inventory"    element={<ProtectedRoute allowedRoles={INVENTORY_ROLES}><Inventory /></ProtectedRoute>} />
-                  <Route path="/clearances"   element={<ProtectedRoute allowedRoles={INVENTORY_ROLES}><Clearances /></ProtectedRoute>} />
-                  <Route path="/sessions"     element={<ProtectedRoute allowedRoles={SESSIONS_ROLES}><Sessions /></ProtectedRoute>} />
-                  <Route path="/info-updates" element={<ProtectedRoute allowedRoles={INFO_UPDATE_ROLES}><InfoUpdates /></ProtectedRoute>} />
-                  <Route path="/tickets"      element={<ProtectedRoute><Tickets /></ProtectedRoute>} />
+                  {PAGES.map(({ path, roles, Component }) => (
+                    <Route key={path} path={path} element={<ProtectedRoute allowedRoles={roles}><Component /></ProtectedRoute>} />
+                  ))}
                   <Route path="/approvals"    element={<Navigate to="/tickets" replace />} />
                   <Route path="*"             element={<Navigate to="/tickets" replace />} />
                 </Routes>
