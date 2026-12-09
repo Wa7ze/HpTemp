@@ -189,6 +189,6 @@ app.include_router(upload.router,  prefix="/api/upload",  tags=["upload"])
 app.include_router(sites.router,   prefix="/api/sites",   tags=["sites"])
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def root():
     return {"status": "ok"}
