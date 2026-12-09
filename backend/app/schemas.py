@@ -217,10 +217,13 @@ class TicketApprovalAction(BaseModel):
 
 
 class DevicePhotoResponse(BaseModel):
+    """List/upload responses carry only the small thumbnail; the full file
+    comes from GET .../photos/{id} (photo_data is filled in only there)."""
     id: int
     device_id: int
     filename: Optional[str] = None
-    photo_data: str
+    thumb_data: Optional[str] = None
+    photo_data: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -231,7 +234,8 @@ class TicketPhotoResponse(BaseModel):
     id: int
     ticket_id: int
     filename: Optional[str] = None
-    photo_data: str
+    thumb_data: Optional[str] = None
+    photo_data: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:

@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Text
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, deferred
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.sql import func
 from .database import Base
@@ -19,7 +19,7 @@ class User(Base):
     name_hash  = Column(String, index=True,  nullable=True)
     email_hash = Column(String, unique=True, index=True, nullable=True)
 
-    role     = Column(String, default="Employee")
+    role     = Column(String, default="Employee", index=True)
     location = Column(String)
     hashed_password = Column(String, nullable=False)
     must_change_password = Column(Boolean, default=True, nullable=False, server_default='true')
@@ -62,9 +62,9 @@ class Device(Base):
     __tablename__ = "devices"
 
     id = Column(Integer, primary_key=True, index=True)
-    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
 
-    site     = Column(String)
+    site     = Column(String, index=True)
     location = Column(String)
 
     device_name   = Column(String)
@@ -80,8 +80,8 @@ class Device(Base):
 
     screen_count = Column(Integer, default=0)
 
-    cleared          = Column(Boolean, default=False)
-    cleared_at       = Column(DateTime(timezone=True), nullable=True)
+    cleared          = Column(Boolean, default=False, index=True)
+    cleared_at       = Column(DateTime(timezone=True), nullable=True, index=True)
     cleared_by_id    = Column(Integer, ForeignKey("users.id"), nullable=True)
     clearance_notes  = Column(String, nullable=True)
 
@@ -105,20 +105,20 @@ class Ticket(Base):
     __tablename__ = "tickets"
 
     id          = Column(Integer, primary_key=True, index=True)
-    creator_id  = Column(Integer, ForeignKey("users.id"), nullable=False)
+    creator_id  = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     title       = Column(String, nullable=False)
     description = Column(Text)
-    status      = Column(String, default="Open")
+    status      = Column(String, default="Open", index=True)
     assigned_to = Column(String, default="IT Support")
     priority    = Column(String, default="Normal")
     closed_by   = Column(Integer, ForeignKey("users.id"), nullable=True)
     resolution_notes = Column(Text)
-    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+    created_at  = Column(DateTime(timezone=True), server_default=func.now(), index=True)
     updated_at  = Column(DateTime(timezone=True), onupdate=func.now())
 
     approval_required          = Column(Boolean, default=False)
-    approval_requested_from_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    approval_status            = Column(String, nullable=True)
+    approval_requested_from_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    approval_status            = Column(String, nullable=True, index=True)
     approval_resolved_by_id    = Column(Integer, ForeignKey("users.id"), nullable=True)
     approval_resolved_at       = Column(DateTime(timezone=True), nullable=True)
 
@@ -135,18 +135,21 @@ class Ticket(Base):
 class DevicePhoto(Base):
     __tablename__ = "device_photos"
     id         = Column(Integer, primary_key=True, index=True)
-    device_id  = Column(Integer, ForeignKey("devices.id"), nullable=False)
+    device_id  = Column(Integer, ForeignKey("devices.id"), nullable=False, index=True)
     filename   = Column(String)
-    photo_data = Column(Text)
+    # Deferred: list queries never pull the (large) full image unless asked
+    photo_data = deferred(Column(Text))
+    thumb_data = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class TicketPhoto(Base):
     __tablename__ = "ticket_photos"
     id         = Column(Integer, primary_key=True, index=True)
-    ticket_id  = Column(Integer, ForeignKey("tickets.id"), nullable=False)
+    ticket_id  = Column(Integer, ForeignKey("tickets.id"), nullable=False, index=True)
     filename   = Column(String)
-    photo_data = Column(Text)
+    photo_data = deferred(Column(Text))
+    thumb_data = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -165,7 +168,7 @@ class UserInfoLog(Base):
     old_value      = Column(String, nullable=True)
     new_value      = Column(String, nullable=True)
     is_first_login = Column(Boolean, default=False)
-    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+    created_at     = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
     user       = relationship("User", foreign_keys=[user_id])
     changed_by = relationship("User", foreign_keys=[changed_by_id])

@@ -13,22 +13,31 @@ import os
 import hmac
 import hashlib
 import base64
+from functools import lru_cache
 from cryptography.fernet import Fernet, InvalidToken
+
+
+# Key objects are built once per key value (rebuilding them, and re-hashing
+# SECRET_KEY, on every decrypt was a measurable per-row cost).
+@lru_cache(maxsize=4)
+def _fernet_for_field_key(k: str) -> Fernet:
+    return Fernet(k.encode())
+
+
+@lru_cache(maxsize=4)
+def _fernet_for_secret(secret: str) -> Fernet:
+    key_bytes = hashlib.sha256(secret.encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key_bytes))
 
 
 def _fernet_from_field_key() -> Fernet | None:
     k = os.environ.get("FIELD_KEY", "")
-    if not k:
-        return None
-    return Fernet(k.encode() if isinstance(k, str) else k)
+    return _fernet_for_field_key(k) if k else None
 
 
 def _fernet_from_secret_key() -> Fernet | None:
     secret = os.environ.get("SECRET_KEY", "")
-    if not secret:
-        return None
-    key_bytes = hashlib.sha256(secret.encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(key_bytes))
+    return _fernet_for_secret(secret) if secret else None
 
 
 def _primary_fernet() -> Fernet:
@@ -76,6 +85,13 @@ def safe_decrypt(value: str | None) -> str | None:
     Returns plaintext if the value was never encrypted (legacy rows)."""
     if not value:
         return value
+    return _decrypt_cached(value)
+
+
+# A given ciphertext always decrypts to the same plaintext, so results are
+# memoised: list endpoints decrypt the same few users over and over.
+@lru_cache(maxsize=8192)
+def _decrypt_cached(value: str) -> str:
     for f in _all_fernets():
         try:
             return f.decrypt(value.encode()).decode()

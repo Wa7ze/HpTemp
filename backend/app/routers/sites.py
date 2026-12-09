@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from ..database import get_db
-from .. import models, schemas
+from .. import models, schemas, cache
 from .auth import get_current_user_dep, require_admin
 
 router = APIRouter()
@@ -14,7 +14,10 @@ class SiteBody(BaseModel):
 
 @router.get("", response_model=list[schemas.SiteResponse])
 def list_sites(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):
-    return db.query(models.Site).order_by(models.Site.id).all()
+    return cache.get_or_set(
+        "sites:list", 300,
+        lambda: [{"id": s.id, "name": s.name} for s in db.query(models.Site).order_by(models.Site.id)],
+    )
 
 
 @router.post("", response_model=schemas.SiteResponse)

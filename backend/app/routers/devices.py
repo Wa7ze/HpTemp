@@ -1,44 +1,76 @@
-from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File, Response
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from ..database import get_db
-from .. import models, schemas, crypto
+from .. import models, schemas, crypto, cache
 from ..auth import hash_password
+from ..images import process_upload
+from ..pagination import Page
 from .auth import get_current_user_dep, require_admin, require_inventory_access
 import re
-import base64
 
 router = APIRouter()
+
+
+def user_names(db: Session) -> list[tuple[int, str]]:
+    """(id, decrypted name) for every user — cached, since names are encrypted
+    and can only be searched in Python. Invalidated on any write request."""
+    def load():
+        rows = db.query(models.User.id, models.User._name).all()
+        return [(uid, crypto.safe_decrypt(enc) or "") for uid, enc in rows]
+    return cache.get_or_set("users:names", 60, load)
+
+
+def _attach_photo_counts(db: Session, devices) -> None:
+    if not devices:
+        return
+    counts = dict(
+        db.query(models.DevicePhoto.device_id, func.count(models.DevicePhoto.id))
+        .filter(models.DevicePhoto.device_id.in_([d.id for d in devices]))
+        .group_by(models.DevicePhoto.device_id)
+        .all()
+    )
+    for d in devices:
+        d.photo_count = counts.get(d.id, 0)
 
 
 # ── Stats ────────────────────────────────────────────────────────────────────
 
 @router.get("/stats", response_model=schemas.StatsResponse)
 def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_current_user_dep)):  # any authenticated user
-    active = db.query(models.Device).filter(models.Device.cleared == False)
-    laptops = active.filter(models.Device.has_laptop == True).count()
-    desktops = active.filter(models.Device.has_pc == True).count()
-    # Active sessions: users who logged in within the last 2 hours
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
-    active_sessions = (db.query(models.User)
-                         .filter(models.User.last_login >= cutoff)
-                         .count())
-    return {
-        "total_devices": laptops + desktops,
-        "total_users": db.query(models.User).filter(models.User.role != "Admin").count(),
-        "closed_tickets": db.query(models.Ticket).filter(models.Ticket.status == "Closed").count(),
-        "active_sessions": active_sessions,
-        "laptops": laptops,
-        "desktops": desktops,
-    }
+    def load():
+        # One round-trip per table using conditional aggregates instead of 5 COUNTs
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
+        laptops, desktops = (db.query(
+            func.count().filter(models.Device.has_laptop == True),
+            func.count().filter(models.Device.has_pc == True),
+        ).filter(models.Device.cleared == False).one())
+        total_users, active_sessions = db.query(
+            func.count().filter(models.User.role != "Admin"),
+            func.count().filter(models.User.last_login >= cutoff),
+        ).one()
+        closed = db.query(func.count(models.Ticket.id)).filter(models.Ticket.status == "Closed").scalar()
+        return {
+            "total_devices": laptops + desktops,
+            "total_users": total_users,
+            "closed_tickets": closed,
+            "active_sessions": active_sessions,
+            "laptops": laptops,
+            "desktops": desktops,
+        }
+    return cache.get_or_set("devices:stats", 30, load)
 
 
 # ── Filter options (for dropdowns) ───────────────────────────────────────────
 
 @router.get("/options")
 def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
+    return cache.get_or_set("devices:options", 120, lambda: _load_options(db))
+
+
+def _load_options(db: Session) -> dict:
     def uniq(col):
         return sorted({v for (v,) in db.query(col).filter(col.isnot(None)).distinct() if v and str(v).strip()})
 
@@ -109,10 +141,7 @@ def get_devices(
     # Python-side name search (name is encrypted — can't use SQL LIKE)
     if search:
         search_lower = search.lower()
-        matched_uids = {
-            u.id for u in db.query(models.User).all()
-            if u.name and search_lower in u.name.lower()
-        }
+        matched_uids = {uid for uid, name in user_names(db) if search_lower in name.lower()}
         if matched_uids:
             found_ids = {d.id for d in devices}
             extra_q = (db.query(models.Device)
@@ -123,28 +152,26 @@ def get_devices(
                 extra_q = extra_q.filter(~models.Device.id.in_(found_ids))
             devices = list(devices) + extra_q.all()
 
-    if devices:
-        device_ids = [d.id for d in devices]
-        counts = dict(
-            db.query(models.DevicePhoto.device_id, func.count(models.DevicePhoto.id))
-            .filter(models.DevicePhoto.device_id.in_(device_ids))
-            .group_by(models.DevicePhoto.device_id)
-            .all()
-        )
-        for d in devices:
-            d.photo_count = counts.get(d.id, 0)
+    _attach_photo_counts(db, devices)
     return devices
 
 
 # ── Clearances list ───────────────────────────────────────────────────────────
 
 @router.get("/clearances", response_model=List[schemas.DeviceResponse])
-def get_clearances(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
-    return (db.query(models.Device)
-              .options(joinedload(models.Device.assigned_user))
-              .filter(models.Device.cleared == True)
-              .order_by(models.Device.cleared_at.desc())
-              .all())
+def get_clearances(
+    response: Response,
+    page: Page = Depends(),
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_inventory_access),
+):
+    q = (db.query(models.Device)
+           .options(joinedload(models.Device.assigned_user))
+           .filter(models.Device.cleared == True)
+           .order_by(models.Device.cleared_at.desc(), models.Device.id.desc()))
+    devices = page.apply(q, response)
+    _attach_photo_counts(db, devices)
+    return devices
 
 
 # ── My devices (employee) ─────────────────────────────────────────────────────
@@ -152,6 +179,7 @@ def get_clearances(db: Session = Depends(get_db), _: models.User = Depends(requi
 @router.get("/my", response_model=List[schemas.DeviceResponse])
 def get_my_devices(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_dep)):
     return (db.query(models.Device)
+              .options(joinedload(models.Device.assigned_user))
               .filter(models.Device.assigned_user_id == current_user.id,
                       models.Device.cleared == False)
               .all())
@@ -166,8 +194,8 @@ def create_device(
     _: models.User = Depends(require_inventory_access),
 ):
     name = " ".join(data.employee_name.strip().split()).title()
-    all_users = db.query(models.User).all()
-    user = next((u for u in all_users if u.name and u.name.lower() == name.lower()), None)
+    uid = next((i for i, n in user_names(db) if n.lower() == name.lower()), None)
+    user = db.get(models.User, uid) if uid else None
     if not user:
         parts = name.split()
         first_initial = re.sub(r"[^a-z]", "", parts[0].lower())[:1]
@@ -271,8 +299,14 @@ def restore_device(
     return device
 
 
+def _photo_meta(p: models.DevicePhoto) -> dict:
+    return {"id": p.id, "device_id": p.device_id, "filename": p.filename,
+            "thumb_data": p.thumb_data, "created_at": p.created_at}
+
+
+# Plain `def`: runs in the thread pool so image re-encoding doesn't block the server
 @router.post("/{device_id}/photos", response_model=schemas.DevicePhotoResponse)
-async def upload_photo(
+def upload_photo(
     device_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -280,14 +314,16 @@ async def upload_photo(
 ):
     if file.size and file.size > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
-    content = await file.read()
-    mime = file.content_type or "application/octet-stream"
-    data_url = f"data:{mime};base64,{base64.b64encode(content).decode()}"
-    photo = models.DevicePhoto(device_id=device_id, filename=file.filename, photo_data=data_url)
+    if not db.get(models.Device, device_id):
+        raise HTTPException(status_code=404, detail="Device not found")
+    content = file.file.read()
+    full, thumb = process_upload(content, file.content_type or "application/octet-stream")
+    photo = models.DevicePhoto(device_id=device_id, filename=file.filename,
+                               photo_data=full, thumb_data=thumb)
     db.add(photo)
     db.commit()
     db.refresh(photo)
-    return photo
+    return _photo_meta(photo)
 
 
 @router.get("/{device_id}/photos", response_model=list[schemas.DevicePhotoResponse])
@@ -296,7 +332,22 @@ def get_photos(
     db: Session = Depends(get_db),
     _: models.User = Depends(require_inventory_access),
 ):
-    return db.query(models.DevicePhoto).filter(models.DevicePhoto.device_id == device_id).order_by(models.DevicePhoto.created_at).all()
+    photos = (db.query(models.DevicePhoto)
+                .filter(models.DevicePhoto.device_id == device_id)
+                .order_by(models.DevicePhoto.created_at).all())
+    return [_photo_meta(p) for p in photos]
+
+
+@router.get("/photos/{photo_id}", response_model=schemas.DevicePhotoResponse)
+def get_photo_full(
+    photo_id: int,
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_inventory_access),
+):
+    photo = db.query(models.DevicePhoto).filter(models.DevicePhoto.id == photo_id).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return {**_photo_meta(photo), "photo_data": photo.photo_data}
 
 
 @router.delete("/photos/{photo_id}", status_code=204)

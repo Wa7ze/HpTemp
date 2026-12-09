@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session, joinedload
+from ..pagination import Page
 from ..database import get_db
 from .. import models, schemas, crypto
 from ..auth import hash_password, verify_password
@@ -9,8 +10,13 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[schemas.UserResponse])
-def get_users(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
-    return db.query(models.User).all()
+def get_users(
+    response: Response,
+    page: Page = Depends(),
+    db: Session = Depends(get_db),
+    _: models.User = Depends(require_inventory_access),
+):
+    return page.apply(db.query(models.User).order_by(models.User.id), response)
 
 
 @router.post("", response_model=schemas.UserResponse)
@@ -220,18 +226,20 @@ def require_info_logs_access(current_user: models.User = Depends(get_current_use
 
 @router.get("/info-logs", response_model=list[schemas.UserInfoLogResponse])
 def get_info_logs(
+    response: Response,
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     _: models.User = Depends(require_info_logs_access),
 ):
-    return (
+    query = (
         db.query(models.UserInfoLog)
         .options(
             joinedload(models.UserInfoLog.user),
             joinedload(models.UserInfoLog.changed_by),
         )
-        .order_by(models.UserInfoLog.created_at.desc())
-        .all()
+        .order_by(models.UserInfoLog.created_at.desc(), models.UserInfoLog.id.desc())
     )
+    return page.apply(query, response)
 
 
 @router.post("/info-logs/{log_id}/revert")

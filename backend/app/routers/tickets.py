@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Response
 from sqlalchemy.orm import Session, joinedload
 from ..database import get_db
 from .. import models, schemas
+from ..images import process_upload
+from ..pagination import Page
 from .auth import get_current_user_dep, require_admin
-import base64
 
 router = APIRouter()
 
@@ -52,25 +53,35 @@ def get_my_pending_approvals(
 
 @router.get("/approvals/history", response_model=list[schemas.TicketResponse])
 def get_my_approval_history(
+    response: Response,
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_dep),
 ):
-    return (
+    query = (
         _load(db.query(models.Ticket))
         .filter(
             models.Ticket.approval_requested_from_id == current_user.id,
             models.Ticket.approval_status.in_(["approved", "rejected"]),
         )
         .order_by(models.Ticket.created_at.desc())
-        .all()
     )
+    return page.apply(query, response)
 
 @router.get("", response_model=list[schemas.TicketResponse])
-def get_tickets(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_dep)):
+def get_tickets(
+    response: Response,
+    status: str | None = Query(None, pattern="^(Open|Closed)$"),
+    page: Page = Depends(),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_dep),
+):
     query = _load(db.query(models.Ticket))
     if current_user.role not in PRIVILEGED_ROLES:
         query = query.filter(models.Ticket.creator_id == current_user.id)
-    return query.order_by(models.Ticket.created_at.desc()).all()
+    if status:
+        query = query.filter(models.Ticket.status == status)
+    return page.apply(query.order_by(models.Ticket.created_at.desc()), response)
 
 @router.post("", response_model=schemas.TicketResponse)
 def create_ticket(
@@ -216,28 +227,40 @@ def approve_ticket(
     return _load(db.query(models.Ticket)).filter(models.Ticket.id == ticket.id).first()
 
 
+def _photo_meta(p: models.TicketPhoto) -> dict:
+    return {"id": p.id, "ticket_id": p.ticket_id, "filename": p.filename,
+            "thumb_data": p.thumb_data, "created_at": p.created_at}
+
+
+def _check_ticket_access(ticket_id: int, db: Session, user: models.User) -> models.Ticket:
+    ticket = db.query(models.Ticket).filter(models.Ticket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if ticket.creator_id != user.id and user.role not in EDITOR_ROLES:
+        raise HTTPException(status_code=403, detail="Not allowed")
+    return ticket
+
+
+# Plain `def` (not async): FastAPI runs it in the thread pool, so image
+# re-encoding never blocks the event loop for other requests.
 @router.post("/{ticket_id}/photos", response_model=schemas.TicketPhotoResponse)
-async def upload_ticket_photo(
+def upload_ticket_photo(
     ticket_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_dep),
 ):
-    ticket = db.query(models.Ticket).filter(models.Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    if ticket.creator_id != current_user.id and current_user.role not in EDITOR_ROLES:
-        raise HTTPException(status_code=403, detail="Not allowed")
+    _check_ticket_access(ticket_id, db, current_user)
     if file.size and file.size > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
-    content = await file.read()
-    mime = file.content_type or "application/octet-stream"
-    data_url = f"data:{mime};base64,{base64.b64encode(content).decode()}"
-    photo = models.TicketPhoto(ticket_id=ticket_id, filename=file.filename, photo_data=data_url)
+    content = file.file.read()
+    full, thumb = process_upload(content, file.content_type or "application/octet-stream")
+    photo = models.TicketPhoto(ticket_id=ticket_id, filename=file.filename,
+                               photo_data=full, thumb_data=thumb)
     db.add(photo)
     db.commit()
     db.refresh(photo)
-    return photo
+    return _photo_meta(photo)
 
 
 @router.get("/{ticket_id}/photos", response_model=list[schemas.TicketPhotoResponse])
@@ -246,12 +269,24 @@ def get_ticket_photos(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_dep),
 ):
-    ticket = db.query(models.Ticket).filter(models.Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    if ticket.creator_id != current_user.id and current_user.role not in EDITOR_ROLES:
-        raise HTTPException(status_code=403, detail="Not allowed")
-    return db.query(models.TicketPhoto).filter(models.TicketPhoto.ticket_id == ticket_id).order_by(models.TicketPhoto.created_at).all()
+    _check_ticket_access(ticket_id, db, current_user)
+    photos = (db.query(models.TicketPhoto)
+                .filter(models.TicketPhoto.ticket_id == ticket_id)
+                .order_by(models.TicketPhoto.created_at).all())
+    return [_photo_meta(p) for p in photos]
+
+
+@router.get("/ticket-photos/{photo_id}", response_model=schemas.TicketPhotoResponse)
+def get_ticket_photo_full(
+    photo_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_dep),
+):
+    photo = db.query(models.TicketPhoto).filter(models.TicketPhoto.id == photo_id).first()
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    _check_ticket_access(photo.ticket_id, db, current_user)
+    return {**_photo_meta(photo), "photo_data": photo.photo_data}
 
 
 @router.delete("/ticket-photos/{photo_id}", status_code=204)

@@ -206,8 +206,10 @@ def _is_valid_name(raw_name: str) -> bool:
 
 # ── Endpoint ───────────────────────────────────────────────────────────────────
 
+# Plain `def`: pandas parsing + bulk DB writes run in FastAPI's thread pool
+# instead of stalling the event loop for every other request.
 @router.post("/excel", response_model=schemas.UploadResult)
-async def upload_excel(
+def upload_excel(
     file: UploadFile = File(...),
     fresh: bool = Query(False, description="Wipe all employee data before importing"),
     db: Session = Depends(get_db),
@@ -216,7 +218,7 @@ async def upload_excel(
     if not file.filename.endswith((".xlsx", ".xls")):
         raise HTTPException(status_code=400, detail="Only .xlsx / .xls files accepted")
 
-    contents = await file.read()
+    contents = file.file.read()
     errors: list[str] = []
 
     try:
@@ -328,6 +330,15 @@ async def upload_excel(
         user_by_name = {u.name.lower(): u for u in all_db_users if u.name}
         existing_email_hashes = {u.email_hash for u in all_db_users if u.email_hash}
 
+        # All devices in one query (was one query per person)
+        device_by_user: dict[int, models.Device] = {}
+        for d in db.query(models.Device).filter(models.Device.assigned_user_id.isnot(None)).order_by(models.Device.id):
+            device_by_user.setdefault(d.assigned_user_id, d)
+
+        # bcrypt is deliberately slow (~0.25 s); every new account gets the same
+        # default password, so hash it once per upload rather than once per user.
+        default_hash = None
+
         for name, data in merged.items():
             # ── User ──
             user = user_by_name.get(name.lower())
@@ -345,7 +356,7 @@ async def upload_excel(
                 user = models.User(
                     name=name, email=email, role="Employee",
                     location=data.get("location"),
-                    hashed_password=hash_password("Password@123"),
+                    hashed_password=default_hash or (default_hash := hash_password("Password@123")),
                 )
                 db.add(user)
                 db.flush()
@@ -355,13 +366,12 @@ async def upload_excel(
                     user.location = data["location"]
 
             # ── Device ──
-            device = db.query(models.Device).filter(
-                models.Device.assigned_user_id == user.id
-            ).first()
+            device = device_by_user.get(user.id)
 
             if not device:
                 device = models.Device(assigned_user_id=user.id)
                 db.add(device)
+                device_by_user[user.id] = device
 
             if device.cleared:
                 device.cleared = False
