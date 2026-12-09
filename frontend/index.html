@@ -1,15 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0E0C0A" />
+    <meta name="color-scheme" content="dark" />
     <title>IT Portal</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Apply the saved language/direction before first paint (no LTR→RTL flash) -->
+    <script>
+      try { if (localStorage.getItem('lang') === 'ar') { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl' } } catch (e) {}
+    </script>
+    <!-- Critical CSS for the boot skeleton below; the app's CSS replaces it once loaded -->
+    <style>
+      html { background: #080604; color-scheme: dark; }
+      body { margin: 0; }
+      .boot { display: flex; height: 100vh; overflow: hidden; }
+      .boot-side { width: 224px; flex-shrink: 0; border-inline-end: 1px solid #342C22; background: #171410; padding: 20px 12px; box-sizing: border-box; }
+      .boot-main { flex: 1; padding: 28px; }
+      .boot-bar { height: 14px; border-radius: 8px; background: #211C16; margin-bottom: 14px;
+        background-image: linear-gradient(90deg, transparent, rgba(255,190,130,0.06), transparent);
+        background-size: 200% 100%; animation: boot-shimmer 1.4s ease-in-out infinite; }
+      .boot-card { height: 76px; border-radius: 16px; background: #181410; border: 1px solid #342C22; margin-bottom: 8px; }
+      @keyframes boot-shimmer { 0% { background-position: 100% 0 } 100% { background-position: -100% 0 } }
+      @media (max-width: 767px) { .boot-side { display: none; } .boot-main { padding: 16px; } }
+      @media (prefers-reduced-motion: reduce) { .boot-bar { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown instantly from HTML while JavaScript downloads; React replaces it -->
+      <div class="boot" aria-busy="true" aria-label="Loading">
+        <div class="boot-side">
+          <div class="boot-bar" style="width:60%;height:28px;margin-bottom:28px"></div>
+          <div class="boot-bar" style="height:32px"></div>
+          <div class="boot-bar" style="height:32px"></div>
+          <div class="boot-bar" style="height:32px"></div>
+        </div>
+        <div class="boot-main">
+          <div class="boot-bar" style="width:180px;height:20px"></div>
+          <div class="boot-bar" style="width:280px;margin-bottom:32px"></div>
+          <div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

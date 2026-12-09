@@ -32,7 +32,7 @@ export default {
         'stone-900': '#141008',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Inter Variable"', '"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         // Warm glow (accent)
@@ -62,11 +62,21 @@ export default {
           '0%':   { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        popIn: {
+          '0%':   { opacity: '0', transform: 'translateY(8px) scale(0.98)' },
+          '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+        },
+        sheetUp: {
+          '0%':   { transform: 'translateY(100%)' },
+          '100%': { transform: 'translateY(0)' },
+        },
       },
       animation: {
         'slide-down': 'slideDown 0.28s ease-out',
         'slide-up':   'slideUp 0.28s ease-out',
-        'fade-in':    'fadeIn 0.3s ease-out',
+        'fade-in':    'fadeIn 0.2s ease-out',
+        'pop-in':     'popIn 0.24s cubic-bezier(0.16, 1, 0.3, 1)',
+        'sheet-up':   'sheetUp 0.32s cubic-bezier(0.16, 1, 0.3, 1)',
       },
     },
   },

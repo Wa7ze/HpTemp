@@ -13,3 +13,22 @@
   from   = "/*"
   to     = "/index.html"
   status = 200
+
+# Netlify's CDN serves everything in dist/ from the edge, compressed with Brotli.
+# Hashed build assets never change, so browsers may keep them for a year.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# The HTML shell must always be revalidated so new deploys are picked up immediately
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

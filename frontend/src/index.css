@@ -1,3 +1,11 @@
+/* Self-hosted fonts (bundled by Vite — no third-party font requests).
+   Inter variable covers Latin; IBM Plex Sans Arabic covers Arabic glyphs.
+   unicode-range in each file means a browser only downloads what a page uses. */
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-500.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -7,39 +15,61 @@
   * { box-sizing: border-box; }
 
   html {
-    /* Fixed ambient background — locked behind every page, matching the warm amber + deep navy photo */
-    scrollbar-gutter: stable; /* prevents layout shift when modals open/close */
+    /* Fixed ambient background — locked behind every page */
+    scrollbar-gutter: stable;
     background-color: #080604;
     background-image:
-      /* Large warm amber orb — upper left (dominant) */
       radial-gradient(ellipse 70% 62% at -6% 1%,   rgba(185, 88, 10, 0.68) 0%, rgba(130, 55, 6, 0.28) 48%, transparent 72%),
-      /* Deep navy orb — lower right */
       radial-gradient(ellipse 62% 66% at 112% 110%, rgba(14, 26, 58, 0.75) 0%, rgba(10, 20, 45, 0.40) 48%, transparent 74%),
-      /* Subtle cool-grey corner — upper right */
       radial-gradient(ellipse 38% 34% at 104% -2%,  rgba(82, 88, 108, 0.07) 0%, transparent 52%);
     background-attachment: fixed;
     min-height: 100%;
+    color-scheme: dark;
+  }
+  /* Mirror the ambient light in RTL so the warm glow stays behind the sidebar */
+  html[dir='rtl'] {
+    background-image:
+      radial-gradient(ellipse 70% 62% at 106% 1%,  rgba(185, 88, 10, 0.68) 0%, rgba(130, 55, 6, 0.28) 48%, transparent 72%),
+      radial-gradient(ellipse 62% 66% at -12% 110%, rgba(14, 26, 58, 0.75) 0%, rgba(10, 20, 45, 0.40) 48%, transparent 74%),
+      radial-gradient(ellipse 38% 34% at -4% -2%,   rgba(82, 88, 108, 0.07) 0%, transparent 52%);
   }
 
   body {
     background: transparent;
     color: #F0EBE3;
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Inter Variable', 'IBM Plex Sans Arabic', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     min-height: 100vh;
+    caret-color: #FF9550;
   }
+  /* Arabic reads better slightly larger with more line height */
+  html[lang='ar'] body { font-family: 'IBM Plex Sans Arabic', 'Inter Variable', system-ui, sans-serif; }
+  html[lang='ar'] .tracking-wide,
+  html[lang='ar'] .tracking-wider { letter-spacing: 0; }
+
+  ::selection { background: rgba(255, 149, 80, 0.32); color: #FFF7F0; }
+
+  /* Visible keyboard focus everywhere, never on mouse click */
+  :focus-visible { outline: 2px solid #FF9550; outline-offset: 2px; border-radius: 6px; }
+  :focus:not(:focus-visible) { outline: none; }
+
+  table, .tabular { font-variant-numeric: tabular-nums; }
 
   /* ── Scrollbar ─────────────────────────────────────────────────────────── */
-  ::-webkit-scrollbar         { width: 5px; height: 5px; }
-  ::-webkit-scrollbar-track   { background: #141008; }
+  ::-webkit-scrollbar         { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track   { background: transparent; }
   ::-webkit-scrollbar-thumb   { background: #4A4238; border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: #FF9550; }
+  ::-webkit-scrollbar-thumb:hover { background: #6A6058; }
+  * { scrollbar-color: #4A4238 transparent; scrollbar-width: thin; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
 }
 
 /* ── Component layer ─────────────────────────────────────────────────────── */
 @layer components {
 
-  /* Card — warm surface with inner top-edge highlight */
   .card {
     @apply bg-surface border border-border rounded-2xl;
     box-shadow:
@@ -48,68 +78,110 @@
     background-image: linear-gradient(145deg, rgba(255,180,120,0.03) 0%, transparent 40%);
   }
 
-  /* Primary button */
+  /* ── Buttons: one height (40px), one radius, consistent states ─────────── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-sm font-semibold
+           transition-[background-color,border-color,color,box-shadow,transform] duration-150
+           disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 select-none whitespace-nowrap;
+  }
   .btn-primary {
-    @apply bg-accent-gradient text-white font-semibold px-5 py-2.5 rounded-xl
-           hover:shadow-glow transition-all duration-200 active:scale-95;
+    @apply btn bg-accent-gradient text-white active:scale-[0.97];
+    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 14px rgba(224,120,48,0.28);
   }
-
-  /* Ghost button */
+  .btn-primary:not(:disabled):hover { box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 6px 20px rgba(224,120,48,0.40); }
+  .btn-secondary {
+    @apply btn bg-surface-2 text-stone-200 border border-border hover:border-border-2 hover:bg-surface-3 hover:text-primary active:scale-[0.97];
+  }
+  .btn-danger {
+    @apply btn bg-red-500/15 text-red-300 border border-red-500/35 hover:bg-red-500/25 hover:text-red-200 active:scale-[0.97];
+  }
+  .btn-success {
+    @apply btn bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 active:scale-[0.97];
+  }
   .btn-ghost {
-    @apply text-muted hover:text-primary hover:bg-surface-2 px-4 py-2 rounded-xl
-           transition-all duration-150;
+    @apply inline-flex items-center gap-2 text-muted hover:text-primary hover:bg-surface-2 px-3 py-2 rounded-xl
+           text-sm transition-colors duration-150;
+  }
+  .btn-sm { @apply h-8 px-3 text-xs rounded-lg; }
+  .icon-btn {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-xl text-muted hover:text-primary hover:bg-surface-2
+           transition-colors duration-150 shrink-0;
   }
 
-  /* Form input */
+  /* ── Form controls ─────────────────────────────────────────────────────── */
+  .label {
+    @apply flex items-baseline gap-1.5 text-[13px] font-medium text-stone-300 mb-1.5;
+  }
+  .label-opt { @apply text-[11px] font-normal text-muted; }
+  .field-hint  { @apply text-xs text-muted mt-1.5; }
+  .field-error { @apply text-xs text-red-400 mt-1.5; }
+
   .input {
-    @apply w-full bg-surface-2 border border-border rounded-xl px-4 py-2.5
-           text-primary placeholder-muted-2 focus:outline-none focus:border-accent/60
-           focus:bg-surface-3 transition-colors duration-150;
+    @apply w-full h-10 bg-surface-2 border border-border rounded-xl px-3.5 text-sm
+           text-primary placeholder-muted-2 transition-[border-color,background-color,box-shadow] duration-150;
     box-shadow: inset 0 1px 3px rgba(0,0,0,0.35);
   }
+  .input:hover:not(:disabled) { @apply border-border-2; }
+  .input:focus { @apply outline-none border-accent/70 bg-surface-3; box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 0 0 3px rgba(255,149,80,0.16); }
+  .input:disabled { @apply opacity-55 cursor-not-allowed; }
+  .input[aria-invalid='true'] { @apply border-red-500/60; }
+  textarea.input { @apply h-auto py-2.5 leading-relaxed resize-none; }
+  select.input { @apply appearance-none pe-9 cursor-pointer; }
 
-  /* Status badges */
-  .badge-open {
-    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium
-           bg-emerald-500/10 text-emerald-400 border border-emerald-500/20;
+  /* Segmented choice (department / priority) */
+  .seg {
+    @apply inline-flex items-center justify-center gap-2 h-10 px-3 rounded-xl border border-border bg-surface-2/60
+           text-sm text-muted transition-colors duration-150 hover:text-primary hover:border-border-2;
   }
+  .seg[aria-checked='true'] { @apply border-accent/50 bg-accent/10 text-accent; }
+  .seg[data-tone='green'][aria-checked='true'] { @apply border-emerald-500/50 bg-emerald-500/10 text-emerald-300; }
+  .seg[data-tone='red'][aria-checked='true']   { @apply border-red-500/50 bg-red-500/10 text-red-300; }
 
-  .badge-closed {
-    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium
-           bg-surface-2 text-muted border border-border;
+  /* ── Badges ────────────────────────────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap;
   }
+  .badge-open     { @apply badge bg-emerald-500/10 text-emerald-300 border-emerald-500/20; }
+  .badge-closed   { @apply badge bg-surface-2 text-muted border-border; }
+  .badge-category { @apply badge bg-accent/10 text-accent border-accent/20; }
 
-  .badge-category {
-    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium
-           bg-accent/10 text-accent border border-accent/20;
+  /* ── Tabs ──────────────────────────────────────────────────────────────── */
+  .tab {
+    @apply flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap
+           text-muted border-transparent hover:text-primary hover:border-border transition-colors;
   }
+  .tab[aria-selected='true'] { @apply text-accent border-accent; }
 
-  /* Divider with warm tint */
+  /* ── Tables ────────────────────────────────────────────────────────────── */
+  .th { @apply text-start px-4 py-2.5 text-muted text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap; }
+  .td { @apply px-4 py-3; }
+
+  /* ── Skeleton shimmer ──────────────────────────────────────────────────── */
+  .skeleton {
+    @apply rounded-lg bg-surface-2;
+    background-image: linear-gradient(90deg, transparent 0%, rgba(255,190,130,0.06) 50%, transparent 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+  html[dir='rtl'] .skeleton { animation-direction: reverse; }
+
   .divider {
     @apply border-t border-border;
-    background: linear-gradient(90deg, transparent, rgba(255,149,80,0.08), transparent);
     height: 1px;
-    border: none;
   }
 }
 
 /* ── Utility overrides ───────────────────────────────────────────────────── */
 @layer utilities {
-  /* Make table header cells feel slightly elevated */
-  .th-raised {
-    background-image: linear-gradient(to bottom, rgba(255,190,130,0.04), transparent);
-  }
+  .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
 
-  /* Hide scrollbar on overflow-x-auto tab bars */
-  .scrollbar-none {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  .scrollbar-none::-webkit-scrollbar {
-    display: none;
-  }
+  /* Browser-level virtualisation for long card lists: off-screen items skip layout and paint */
+  .cv-auto { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 
   /* Login-page preview: the real pages size themselves to the viewport — fit them to the frame instead */
   .demo-frame .h-screen     { height: 100%; }
   .demo-frame .min-h-screen { min-height: 100%; }
 }
+
+@keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }

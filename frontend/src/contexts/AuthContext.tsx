@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import api from '../lib/api'
 
 export interface User {
@@ -39,6 +39,15 @@ export const ROLE_TO_DEPT: Record<string, string> = {
 
 export const AuthContext = createContext<AuthContextType>(null!)
 
+export function roleFlags(role: string) {
+  return {
+    isAdmin:      role === 'Admin',
+    isPrivileged: CLOSER_ROLES.has(role),
+    isEditor:     EDITOR_ROLES.has(role),
+    userDept:     ROLE_TO_DEPT[role] ?? null,
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
     const stored = localStorage.getItem('user')
@@ -46,40 +55,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   })
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'))
 
-  const login = async (email: string, password: string): Promise<User> => {
+  const login = useCallback(async (email: string, password: string): Promise<User> => {
     const { data } = await api.post('/auth/login', { email, password })
     localStorage.setItem('token', data.access_token)
     localStorage.setItem('user', JSON.stringify(data.user))
     setToken(data.access_token)
     setUser(data.user)
     return data.user
-  }
+  }, [])
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setToken(null)
     setUser(null)
     localStorage.removeItem('token')
     localStorage.removeItem('user')
-  }
+  }, [])
 
-  const setUserFn = (u: User) => {
+  const setUserFn = useCallback((u: User) => {
     setUser(u)
     localStorage.setItem('user', JSON.stringify(u))
-  }
+  }, [])
 
-  const role = user?.role ?? ''
+  // Memoised so consumers only re-render when auth state actually changes
+  const value = useMemo<AuthContextType>(() => ({
+    user, token, login, logout, setUser: setUserFn, ...roleFlags(user?.role ?? ''),
+  }), [user, token, login, logout, setUserFn])
 
-  return (
-    <AuthContext.Provider value={{
-      user, token, login, logout, setUser: setUserFn,
-      isAdmin:      role === 'Admin',
-      isPrivileged: CLOSER_ROLES.has(role),
-      isEditor:     EDITOR_ROLES.has(role),
-      userDept:     ROLE_TO_DEPT[role] ?? null,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export const useAuth = () => useContext(AuthContext)

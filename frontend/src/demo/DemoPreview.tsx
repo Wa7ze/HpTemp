@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import {
   MemoryRouter, Routes, Route, Navigate, useLocation,
   UNSAFE_LocationContext, UNSAFE_RouteContext,
@@ -7,7 +8,10 @@ import {
   ShieldCheck, Wrench, Wifi, HardDrive, Database, User as UserIcon,
   RotateCcw, X, Lock, LogOut, Sparkles,
 } from 'lucide-react'
-import { AuthContext, CLOSER_ROLES, EDITOR_ROLES, ROLE_TO_DEPT, type User } from '../contexts/AuthContext'
+import { AuthContext, roleFlags, type User } from '../contexts/AuthContext'
+import { makeQueryClient } from '../lib/queries'
+import { roleLabel } from '../lib/labels'
+import { useLang } from '../i18n'
 import { NavigationProvider } from '../contexts/NavigationContext'
 import { setDemoMode } from '../lib/api'
 import { DASHBOARD_ROLES, INVENTORY_ROLES, SESSIONS_ROLES, INFO_UPDATE_ROLES, landingPath } from '../lib/roles'
@@ -37,6 +41,7 @@ function Guard({ role, allowed, children }: { role: string; allowed?: Set<string
 // Fake browser address bar so it's clear which page of the real site is showing
 function AddressBar() {
   const { pathname } = useLocation()
+  const { t } = useLang()
   return (
     <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 border-b border-border bg-surface/90 shrink-0">
       <div className="flex gap-1.5 shrink-0">
@@ -46,24 +51,24 @@ function AddressBar() {
       </div>
       <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-surface-2 border border-border rounded-lg px-2.5 py-1 text-xs text-muted">
         <Lock className="w-3 h-3 shrink-0" />
-        <span className="truncate">it-portal{pathname}</span>
+        <span className="truncate" dir="ltr">it-portal{pathname}</span>
       </div>
-      <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-accent/80 font-semibold shrink-0">Mock data</span>
+      <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-accent/80 font-semibold shrink-0">{t('demo.mockData')}</span>
     </div>
   )
 }
 
 function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User) => void; onSignOut: () => void }) {
   const role = user.role
+  // Own cache per preview session, so one demo role never sees another's cached data
+  const [queryClient] = useState(makeQueryClient)
   return (
+    <QueryClientProvider client={queryClient}>
     <AuthContext.Provider value={{
       user, token: 'demo', setUser,
       login: async () => user,
       logout: onSignOut,
-      isAdmin:      role === 'Admin',
-      isPrivileged: CLOSER_ROLES.has(role),
-      isEditor:     EDITOR_ROLES.has(role),
-      userDept:     ROLE_TO_DEPT[role] ?? null,
+      ...roleFlags(role),
       isDemo:       true,
     }}>
       {/* Detach from the outer BrowserRouter so the preview navigates on its own, without touching the real URL */}
@@ -90,10 +95,12 @@ function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User)
         </UNSAFE_RouteContext.Provider>
       </UNSAFE_LocationContext.Provider>
     </AuthContext.Provider>
+    </QueryClientProvider>
   )
 }
 
 export default function DemoPreview({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { t, td, lang } = useLang()
   const [role, setRole] = useState(DEMO_ACCOUNTS[0].role)
   const [user, setUser] = useState<User | null>(null)
   const [signedOut, setSignedOut] = useState(false)
@@ -131,24 +138,22 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
       <div
         className={`card flex flex-col w-full h-full sm:w-[80vw] sm:h-[80vh] max-w-[1600px] overflow-hidden shadow-card-lg
           transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]
-          ${visible ? 'translate-x-0 opacity-100' : '-translate-x-[120vw] opacity-0'}`}
+          ${visible ? 'translate-x-0 opacity-100' : '-translate-x-[120vw] rtl:translate-x-[120vw] opacity-0'}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Interactive site preview"
+        aria-label={t('demo.title')}
       >
         {/* Header: title + user picker */}
         <div className="px-2.5 sm:px-4 pt-2 sm:pt-3 pb-2 sm:pb-2.5 border-b border-border shrink-0">
           <div className="flex items-center gap-2 mb-2 sm:mb-2.5">
             <Sparkles className="w-4 h-4 text-accent shrink-0" />
-            <p className="text-primary text-sm font-semibold">Interactive preview</p>
-            <p className="hidden md:block text-muted text-xs truncate">
-              — pick a user to see the portal as they would. Everything runs on sample data in your browser.
-            </p>
-            <div className="ml-auto flex items-center gap-1 shrink-0">
-              <button onClick={reset} className="btn-ghost px-2.5 py-1.5 text-xs flex items-center gap-1.5" title="Reset sample data">
-                <RotateCcw className="w-3.5 h-3.5" /><span className="hidden sm:inline">Reset</span>
+            <p className="text-primary text-sm font-semibold">{t('demo.title')}</p>
+            <p className="hidden md:block text-muted text-xs truncate">— {t('demo.hint')}</p>
+            <div className="ms-auto flex items-center gap-1 shrink-0">
+              <button onClick={reset} className="btn-ghost px-2.5 py-1.5 text-xs" title={t('demo.reset')}>
+                <RotateCcw className="w-3.5 h-3.5" /><span className="hidden sm:inline">{t('demo.reset')}</span>
               </button>
-              <button onClick={onClose} className="btn-ghost p-1.5" aria-label="Close preview">
+              <button onClick={onClose} className="icon-btn" aria-label={t('common.close')}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -164,7 +169,7 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
                   role="tab"
                   aria-selected={active}
                   onClick={() => setRole(a.role)}
-                  title={a.blurb}
+                  title={td(`demo.blurb.${a.role}`, a.blurb)}
                   className={`flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-sm whitespace-nowrap border transition-all shrink-0 ${
                     active
                       ? 'bg-accent/12 text-accent border-accent/30 shadow-glow-sm'
@@ -172,8 +177,8 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="font-medium">{a.role}</span>
-                  <span className={`hidden xl:inline text-xs ${active ? 'text-accent/70' : 'text-muted-2'}`}>· {a.blurb}</span>
+                  <span className="font-medium">{roleLabel(a.role, lang)}</span>
+                  <span className={`hidden xl:inline text-xs ${active ? 'text-accent/70' : 'text-muted-2'}`}>· {td(`demo.blurb.${a.role}`, a.blurb)}</span>
                 </button>
               )
             })}
@@ -185,9 +190,9 @@ export default function DemoPreview({ visible, onClose }: { visible: boolean; on
           {signedOut ? (
             <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-6">
               <LogOut className="w-10 h-10 text-muted/40" />
-              <p className="text-primary font-medium">Signed out of the preview</p>
-              <button onClick={() => setSignedOut(false)} className="btn-primary text-sm">
-                Sign back in as {role}
+              <p className="text-primary font-medium">{t('demo.signedOut')}</p>
+              <button onClick={() => setSignedOut(false)} className="btn-primary">
+                {t('demo.signBackIn', { role: roleLabel(role, lang) })}
               </button>
             </div>
           ) : user && (

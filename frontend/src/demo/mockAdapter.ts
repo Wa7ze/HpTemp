@@ -286,13 +286,23 @@ on('patch', '/devices/:id', (m, body) => {
   return serializeDevice(d)
 })
 
-on('get', '/devices/:id/photos', m => devicePhotos.filter(p => p.device_id === Number(m[1])))
+// Lists carry only the thumbnail (images) — the full file comes from the item route, like the real API
+const photoMeta = <T extends { photo_data: string }>({ photo_data, ...rest }: T) =>
+  ({ ...rest, thumb_data: photo_data.startsWith('data:image/') ? photo_data : null })
+
+on('get', '/devices/:id/photos', m => devicePhotos.filter(p => p.device_id === Number(m[1])).map(photoMeta))
+
+on('get', '/devices/photos/:id', m => {
+  const p = devicePhotos.find(x => x.id === Number(m[1]))
+  if (!p) throw new HttpError(404, 'Photo not found')
+  return { ...photoMeta(p), photo_data: p.photo_data }
+})
 
 on('post', '/devices/:id/photos', async (m, form) => {
   requireRole(INVENTORY_ROLES)
   const photo = { id: nextId(), device_id: Number(m[1]), created_at: now(), ...(await photoFromForm(form)) }
   devicePhotos.push(photo)
-  return photo
+  return photoMeta(photo)
 })
 
 on('delete', '/devices/photos/:id', m => {
@@ -342,9 +352,10 @@ on('get', '/tickets/approvals/history', () =>
   db.tickets.filter(t => t.approval_requested_from_id === me().id && ['approved', 'rejected'].includes(t.approval_status ?? ''))
     .sort(byNewest).map(serializeTicket))
 
-on('get', '/tickets', () => {
+on('get', '/tickets', (_m, _b, params) => {
   const u = me()
-  const list = CLOSER_ROLES.has(u.role) ? db.tickets : db.tickets.filter(t => t.creator_id === u.id)
+  let list = CLOSER_ROLES.has(u.role) ? db.tickets : db.tickets.filter(t => t.creator_id === u.id)
+  if (params.status) list = list.filter(t => t.status === params.status)
   return [...list].sort(byNewest).map(serializeTicket)
 })
 
@@ -411,12 +422,18 @@ on('patch', '/tickets/:id', (m, body) => {
   return serializeTicket(t)
 })
 
-on('get', '/tickets/:id/photos', m => ticketPhotos.filter(p => p.ticket_id === Number(m[1])))
+on('get', '/tickets/:id/photos', m => ticketPhotos.filter(p => p.ticket_id === Number(m[1])).map(photoMeta))
+
+on('get', '/tickets/ticket-photos/:id', m => {
+  const p = ticketPhotos.find(x => x.id === Number(m[1]))
+  if (!p) throw new HttpError(404, 'Photo not found')
+  return { ...photoMeta(p), photo_data: p.photo_data }
+})
 
 on('post', '/tickets/:id/photos', async (m, form) => {
   const photo = { id: nextId(), ticket_id: Number(m[1]), created_at: now(), ...(await photoFromForm(form)) }
   ticketPhotos.push(photo)
-  return photo
+  return photoMeta(photo)
 })
 
 on('delete', '/tickets/ticket-photos/:id', m => {
@@ -435,16 +452,25 @@ export async function mockAdapter(config: InternalAxiosRequestConfig): Promise<A
   // Small delay so loading spinners flash like they would against the real API
   await new Promise(r => setTimeout(r, 120 + Math.random() * 180))
 
-  const respond = (status: number, data: unknown): AxiosResponse => ({
-    data, status, statusText: String(status), headers: {}, config, request: {},
+  const respond = (status: number, data: unknown, headers: Record<string, string> = {}): AxiosResponse => ({
+    data, status, statusText: String(status), headers, config, request: {},
   })
 
   for (const [m, re, handler] of routes) {
     const match = m === method && path.match(re)
     if (!match) continue
     try {
-      const data = await handler(match, parseBody(config.data), params)
-      return respond(data === null ? 204 : 200, data)
+      let data = await handler(match, parseBody(config.data), params)
+      // Same optional limit/offset pagination + X-Total-Count header as the real API
+      const headers: Record<string, string> = {}
+      if (Array.isArray(data)) {
+        headers['x-total-count'] = String(data.length)
+        if (params.limit) {
+          const off = Number(params.offset ?? 0)
+          data = data.slice(off, off + Number(params.limit))
+        }
+      }
+      return respond(data === null ? 204 : 200, data, headers)
     } catch (e) {
       if (!(e instanceof HttpError)) throw e
       const res = respond(e.status, { detail: e.detail })

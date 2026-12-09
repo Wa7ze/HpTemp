@@ -1,105 +1,60 @@
-import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import { RotateCcw, UserX, Loader2 } from 'lucide-react'
-import api from '../lib/api'
-import { formatDistanceToNow } from 'date-fns'
-
-interface Device {
-  id: number
-  location: string | null
-  device_name: string | null
-  brand: string | null
-  model: string | null
-  serial_number: string | null
-  has_laptop: boolean
-  has_pc: boolean
-  lp_os: string | null
-  pc_os: string | null
-  screen_count: number
-  cleared_at: string | null
-  clearance_notes: string | null
-  assigned_user: { id: number; name: string; email: string } | null
-}
+import { useLang } from '../i18n'
+import { timeAgo } from '../lib/format'
+import { useClearances, useRestoreDevice } from '../lib/queries'
+import { TableSkeleton } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/misc'
 
 export default function Clearances() {
-  const [devices, setDevices] = useState<Device[]>([])
-  const [loading, setLoading] = useState(true)
-  const [restoring, setRestoring] = useState<number | null>(null)
-
-  const load = () => {
-    setLoading(true)
-    api.get<Device[]>('/devices/clearances').then(({ data }) => setDevices(data)).finally(() => setLoading(false))
-  }
-
-  useEffect(() => { load() }, [])
-
-  const restore = async (id: number) => {
-    setRestoring(id)
-    try {
-      await api.patch(`/devices/${id}/restore`)
-      load()
-    } finally { setRestoring(null) }
-  }
+  const { t } = useLang()
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useClearances()
+  const restore = useRestoreDevice()
+  const devices = data?.pages.flatMap(p => p.items) ?? []
+  const total = data?.pages[data.pages.length - 1]?.total ?? 0
 
   return (
-    <Layout title="Clearances" subtitle="Employees removed from active inventory — restore at any time">
-      {loading ? (
-        <div className="flex flex-col items-center justify-center py-20 gap-3">
-          <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-          <p className="text-muted text-sm">Loading…</p>
-        </div>
+    <Layout title={t('clearances.title')} subtitle={t('clearances.subtitle')}>
+      {isLoading ? (
+        <TableSkeleton rows={6} cols={6} />
       ) : devices.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 gap-3">
-          <UserX className="w-10 h-10 text-muted" />
-          <p className="text-primary font-medium">No clearances yet</p>
-          <p className="text-muted text-sm">Employees moved from Inventory will appear here</p>
-        </div>
+        <div className="card"><EmptyState icon={<UserX className="w-6 h-6" />} title={t('clearances.empty')} text={t('clearances.emptyHint')} /></div>
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm whitespace-nowrap">
               <thead>
-                <tr className="border-b border-border bg-surface-2 text-muted text-xs font-medium uppercase tracking-wide">
-                  <th className="text-left px-4 py-3">Employee</th>
-                  <th className="text-left px-4 py-3">Location</th>
-                  <th className="text-left px-4 py-3">Brand / Model</th>
-                  <th className="text-left px-4 py-3">Device Name</th>
-                  <th className="text-left px-4 py-3">Cleared</th>
-                  <th className="text-left px-4 py-3">Notes</th>
-                  <th className="px-4 py-3"></th>
+                <tr className="border-b border-border bg-surface-2">
+                  <th className="th">{t('clearances.employee')}</th>
+                  <th className="th">{t('device.location')}</th>
+                  <th className="th">{t('inventory.brandModel')}</th>
+                  <th className="th">{t('device.computerName')}</th>
+                  <th className="th">{t('clearances.cleared')}</th>
+                  <th className="th">{t('clearances.notes')}</th>
+                  <th className="th"><span className="sr-only">{t('common.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {devices.map(d => (
                   <tr key={d.id} className="border-b border-border/40 hover:bg-surface-2/40 transition-colors">
-                    <td className="px-4 py-3">
-                      <p className="text-primary font-medium">{d.assigned_user?.name ?? '—'}</p>
-                      <p className="text-muted text-xs">{d.assigned_user?.email ?? ''}</p>
+                    <td className="td">
+                      <p className="text-primary font-medium"><span dir="auto">{d.assigned_user?.name ?? '—'}</span></p>
+                      <p className="text-muted text-xs"><span dir="ltr">{d.assigned_user?.email ?? ''}</span></p>
                     </td>
-                    <td className="px-4 py-3 text-muted">{d.location ?? '—'}</td>
-                    <td className="px-4 py-3">
-                      <p className="text-primary">{d.brand ?? '—'}</p>
-                      <p className="text-muted text-xs">{d.model ?? ''}</p>
+                    <td className="td text-muted"><span dir="auto">{d.location ?? '—'}</span></td>
+                    <td className="td">
+                      <p className="text-primary"><span dir="auto">{d.brand ?? '—'}</span></p>
+                      <p className="text-muted text-xs"><span dir="auto">{d.model ?? ''}</span></p>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-primary">{d.device_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-muted text-xs">
-                      {d.cleared_at ? formatDistanceToNow(new Date(d.cleared_at), { addSuffix: true }) : '—'}
+                    <td className="td font-mono text-xs text-primary"><span dir="ltr">{d.device_name ?? '—'}</span></td>
+                    <td className="td text-muted text-xs">{timeAgo(d.cleared_at)}</td>
+                    <td className="td text-muted text-xs max-w-48 truncate" dir="auto">
+                      {d.clearance_notes ?? <span className="text-muted-2 italic">{t('clearances.noNotes')}</span>}
                     </td>
-                    <td className="px-4 py-3 text-muted text-xs max-w-48 truncate">
-                      {d.clearance_notes ?? <span className="text-muted-2 italic">No notes</span>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        onClick={() => restore(d.id)}
-                        disabled={restoring === d.id}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
-                                   bg-accent/10 text-accent border border-accent/20 hover:bg-accent/20
-                                   transition-colors disabled:opacity-50"
-                      >
-                        {restoring === d.id
-                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                          : <RotateCcw className="w-3 h-3" />}
-                        Restore
+                    <td className="td">
+                      <button onClick={() => restore.mutate(d.id)} disabled={restore.isPending && restore.variables === d.id}
+                        className="btn-sm btn bg-accent/10 text-accent border border-accent/20 hover:bg-accent/20">
+                        <RotateCcw className="w-3 h-3" />{t('clearances.restore')}
                       </button>
                     </td>
                   </tr>
@@ -107,7 +62,14 @@ export default function Clearances() {
               </tbody>
             </table>
           </div>
-          <p className="text-muted text-xs px-4 py-2 border-t border-border">{devices.length} cleared record{devices.length !== 1 ? 's' : ''}</p>
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-border">
+            <p className="text-muted text-xs tabular">{t('clearances.count', { shown: devices.length, total })}</p>
+            {hasNextPage && (
+              <button onClick={() => fetchNextPage()} disabled={isFetchingNextPage} className="btn-secondary btn-sm">
+                {isFetchingNextPage && <Loader2 className="w-3 h-3 animate-spin" />}{t('common.loadMore')}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </Layout>
