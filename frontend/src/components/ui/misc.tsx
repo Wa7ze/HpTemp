@@ -1,13 +1,21 @@
 // Small shared building blocks: underline tabs, empty states, count badges.
+import { useId } from 'react'
+import { motion } from 'framer-motion'
 export interface TabItem<K extends string> { key: K; label: React.ReactNode; icon?: React.ReactNode; count?: number; badge?: number }
 
 export function Tabs<K extends string>({ items, value, onChange, className = '' }: {
   items: TabItem<K>[]; value: K; onChange: (k: K) => void; className?: string
 }) {
+  const group = useId()
   return (
-    <div role="tablist" className={`flex items-center gap-1 border-b border-border overflow-x-auto scrollbar-none ${className}`}>
+    <div role="tablist" className={`shrink-0 flex items-center gap-1 border-b border-border overflow-x-auto scrollbar-none ${className}`}>
       {items.map(it => (
-        <button key={it.key} role="tab" aria-selected={value === it.key} onClick={() => onChange(it.key)} className="tab">
+        <button key={it.key} role="tab" aria-selected={value === it.key} onClick={() => onChange(it.key)} className="tab relative">
+          {/* The underline slides from the old tab to the new one */}
+          {value === it.key && (
+            <motion.span layoutId={`tab-line-${group}`} className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent"
+              transition={{ type: 'spring', stiffness: 520, damping: 38 }} />
+          )}
           {it.icon}{it.label}
           {it.count != null && <span className="text-xs opacity-60 tabular">{it.count}</span>}
           {!!it.badge && <CountBadge n={it.badge} />}

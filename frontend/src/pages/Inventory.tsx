@@ -13,7 +13,10 @@ import { qk, useDevices, useOptions, useSites, useSiteMutations } from '../lib/q
 import { useDebouncedValue } from '../lib/useDebouncedValue'
 import { Select } from '../components/ui/form'
 import { Tabs, CountBadge } from '../components/ui/misc'
-import { Skeleton } from '../components/ui/Skeleton'
+import { AnimatePresence, motion, type Variants } from 'framer-motion'
+import { Skeleton, InventoryRowsSkeleton, ScanBeam } from '../components/ui/Skeleton'
+import { CountLabel } from '../components/ui/Count'
+import { useSkeleton, EASE, fromStart, viewVariants, dur, layoutTransition } from '../lib/motion'
 import Modal from '../components/ui/Modal'
 import { Attachments } from '../components/ui/Files'
 import type { Device } from '../lib/types'
@@ -36,6 +39,31 @@ function locationRank(loc: string | null): number {
 }
 
 const ROW_HEIGHT = 57
+const FILTER_ANIM_MS = 900
+
+// Rows only animate right after the filters/sort change (or the first reveal), never while scrolling
+const deviceRowVariants: Variants = {
+  hidden: () => ({ opacity: 0, x: fromStart(20) }),
+  show: (i: number) => ({ opacity: 1, x: 0, transition: { duration: dur(0.34), ease: EASE, delay: Math.min(i, 18) * dur(0.022) } }),
+  exit: (animating: boolean) => animating
+    ? { opacity: 0, scale: 0.98, transition: { duration: dur(0.16) } }
+    : { opacity: 1, transition: { duration: 0 } },
+}
+
+/** True for a moment after `key` changes (and right after mount), so lists animate only when filtered. */
+function useChangeWindow(key: string, ms: number) {
+  const prev = useRef<string | null>(null)
+  const until = useRef(0)
+  const [, rerender] = useState(0)
+  if (key !== prev.current) { prev.current = key; until.current = performance.now() + ms }
+  const active = performance.now() < until.current
+  useEffect(() => {
+    if (!active) return
+    const id = setTimeout(() => rerender(n => n + 1), until.current - performance.now() + 20)
+    return () => clearTimeout(id)
+  })
+  return active
+}
 
 function FilterSelect({ value, onChange, options, placeholder }: {
   value: string; onChange: (v: string) => void; options: string[]; placeholder: string
@@ -54,13 +82,15 @@ const cell = (v: string | null | undefined, mono = false) =>
 
 // ── One table row; memoised so typing in search only re-renders changed rows ─
 const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
-  d: Device; index: number; showSiteCol: boolean; isAdmin: boolean
+  d: Device; index: number; showSiteCol: boolean; isAdmin: boolean; animating: boolean; order: number
   onEdit: (d: Device) => void; onClear: (d: Device) => void; onDocs: (d: Device) => void; onKey: (d: Device) => void
-}>(function DeviceRow({ d, index, showSiteCol, isAdmin, onEdit, onClear, onDocs, onKey }, ref) {
+}>(function DeviceRow({ d, index, showSiteCol, isAdmin, animating, order, onEdit, onClear, onDocs, onKey }, ref) {
   const { t, lang } = useLang()
   const role = d.assigned_user?.role
   return (
-    <tr ref={ref} data-index={index} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group">
+    <motion.tr ref={ref} data-index={index} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group"
+      layout={animating ? 'position' : false} transition={layoutTransition}
+      variants={deviceRowVariants} custom={order} initial={animating ? 'hidden' : false} animate="show" exit="exit">
       <td className="px-3 py-3">
         {role ? <span className={`badge ${roleBadge(role)}`}>{roleLabel(role, lang)}</span> : <span className="text-muted-2">—</span>}
       </td>
@@ -107,7 +137,7 @@ const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
           </div>
         </div>
       </td>
-    </tr>
+    </motion.tr>
   )
 }))
 
@@ -138,7 +168,11 @@ function SiteList({ selected, onSelect, counts, total, isAdmin }: {
     setNewName(''); setAdding(false)
   }
   const item = (active: boolean) =>
-    `w-full flex items-center justify-between gap-2 px-3 h-9 rounded-lg text-sm transition-colors ${active ? 'bg-accent/12 text-accent' : 'text-muted hover:text-primary hover:bg-surface-2'}`
+    `btn-ghost relative w-full flex items-center justify-between gap-2 px-3 h-9 rounded-lg text-sm transition-colors ${active ? '!text-accent hover:!bg-transparent' : 'text-muted hover:text-primary hover:bg-surface-2'}`
+  // The selected-site highlight slides between entries
+  const pill = (active: boolean) => active && (
+    <motion.span layoutId="site-pill" className="absolute inset-0 -z-10 rounded-lg bg-accent/12" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />
+  )
   const inline = (value: string, set: (v: string) => void, save: () => void, cancel: () => void, ph?: string) => (
     <div className="flex items-center gap-1 py-0.5">
       <input value={value} onChange={e => set(e.target.value)} placeholder={ph} autoFocus dir="auto"
@@ -153,14 +187,15 @@ function SiteList({ selected, onSelect, counts, total, isAdmin }: {
     <section>
       <p className="text-[11px] uppercase tracking-wider text-muted font-semibold mb-2">{t('inventory.sites')}</p>
       <div className="space-y-0.5">
-        <button onClick={() => onSelect('')} className={item(selected === '')}>
-          {t('common.all')} <span className="text-xs opacity-60 tabular">{total}</span>
+        <button onClick={() => onSelect('')} className={`${item(selected === '')} isolate`}>
+          {pill(selected === '')}{t('common.all')} <span className="text-xs opacity-60 tabular">{total}</span>
         </button>
         {sites.map(site => editingId === site.id
           ? <div key={site.id}>{inline(editName, setEditName, saveRename, () => setEditingId(null))}</div>
           : (
             <div key={site.id} className="relative group/site">
-              <button onClick={() => onSelect(site.name)} className={item(selected === site.name)}>
+              <button onClick={() => onSelect(site.name)} className={`${item(selected === site.name)} isolate`}>
+                {pill(selected === site.name)}
                 <span className="truncate" dir="auto">{site.name}</span>
                 <span className={`text-xs opacity-60 tabular ${isAdmin ? 'me-6' : ''}`}>{counts.get(site.name) ?? 0}</span>
               </button>
@@ -192,6 +227,7 @@ export default function Inventory() {
   const { data: devices = [], isLoading } = useDevices()
   const { data: options = { sites: [], locations: [], brands: [], os: [] } } = useOptions()
   const { data: siteObjects = [] } = useSites()
+  const loading = useSkeleton(isLoading)
 
   const [page, setPage] = useState<'records' | 'import'>('records')
   const [zoom, setZoom] = useState(100)
@@ -268,6 +304,10 @@ export default function Inventory() {
     return result
   }, [devices, selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy])
 
+  // Rows glide to their new places for a moment after any filter/sort change (and on first reveal)
+  const animating = useChangeWindow(
+    [loading, selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy].join('|'), FILTER_ANIM_MS)
+
   // Only the rows in (and just around) the viewport are in the DOM
   const scale = zoom / 100
   const virtualizer = useVirtualizer({
@@ -301,7 +341,7 @@ export default function Inventory() {
         ]} />
 
         {page === 'import' && (
-          <div className="flex-1 overflow-auto pt-6">
+          <motion.div key="import" variants={viewVariants} initial="enter" animate="center" className="flex-1 overflow-auto pt-6">
             <div className="max-w-xl space-y-4">
               <div>
                 <h2 className="font-semibold text-primary">{t('import.title')}</h2>
@@ -311,11 +351,11 @@ export default function Inventory() {
                 <UploadZone onSuccess={() => [qk.devices, qk.options, qk.sites, qk.stats, qk.users].forEach(k => qc.invalidateQueries({ queryKey: k }))} />
               </Suspense>
             </div>
-          </div>
+          </motion.div>
         )}
 
         {page === 'records' && (
-          <div className="flex flex-col flex-1 min-h-0 pt-4">
+          <motion.div key="records" variants={viewVariants} initial="enter" animate="center" className="flex flex-col flex-1 min-h-0 pt-4">
             {/* Toolbar */}
             <div className="flex items-center gap-2 mb-3 shrink-0">
               <button onClick={() => setFiltersOpen(o => !o)} aria-expanded={filtersOpen} aria-controls="inventory-filters"
@@ -339,7 +379,7 @@ export default function Inventory() {
               )}
 
               <div className="ms-auto flex items-center gap-3 shrink-0">
-                <span className="hidden sm:inline text-muted text-xs tabular">{t('inventory.recordCount', { n: filtered.length })}</span>
+                <span className="hidden sm:inline text-muted text-xs tabular"><CountLabel template={t('inventory.recordCount')} value={filtered.length} /></span>
                 <button onClick={() => setShowAdd(true)} className="btn-primary px-3 sm:px-4">
                   <Plus className="w-4 h-4" /> <span className="hidden sm:inline">{t('common.add')}</span>
                 </button>
@@ -374,7 +414,10 @@ export default function Inventory() {
                     <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label={t('inventory.deviceType')}>
                       {(['', 'laptop', 'pc', 'both'] as DType[]).map(v => (
                         <button key={v} onClick={() => setFilterType(v)} role="radio" aria-checked={filterType === v}
-                          className={`h-8 rounded-lg text-xs font-medium transition-colors ${filterType === v ? 'bg-accent text-white' : 'bg-surface-2 text-muted hover:text-primary'}`}>
+                          className={`relative isolate h-8 rounded-lg text-xs font-medium transition-colors bg-surface-2 ${filterType === v ? 'text-white' : 'text-muted hover:text-primary'}`}>
+                          {filterType === v && (
+                            <motion.span layoutId="type-pill" className="absolute inset-0 -z-10 rounded-lg bg-accent" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
+                          )}
                           {typeLabels[v]}
                         </button>
                       ))}
@@ -409,7 +452,8 @@ export default function Inventory() {
 
               {/* Table */}
               <div className="card flex-1 min-w-0 flex flex-col overflow-hidden">
-                <div ref={tableScrollRef} className="overflow-auto flex-1 min-h-0">
+                <motion.div ref={tableScrollRef} layoutScroll className="relative overflow-auto flex-1 min-h-0">
+                  {loading && <ScanBeam />}
                   <table className="w-full text-sm whitespace-nowrap" style={{ zoom: scale }}>
                     <thead>
                       <tr>
@@ -432,14 +476,8 @@ export default function Inventory() {
                       </tr>
                     </thead>
                     <tbody>
-                      {isLoading ? (
-                        Array.from({ length: 10 }, (_, i) => (
-                          <tr key={i} className="border-b border-border/40">
-                            {Array.from({ length: colCount }, (_, c) => (
-                              <td key={c} className="px-4 py-4"><Skeleton className={`h-3.5 ${c === 1 ? 'w-32' : c % 4 === 0 ? 'w-10' : 'w-20'}`} /></td>
-                            ))}
-                          </tr>
-                        ))
+                      {loading ? (
+                        <InventoryRowsSkeleton cols={colCount} />
                       ) : filtered.length === 0 ? (
                         <tr><td colSpan={colCount} className="text-center py-16">
                           <ServerCrash className="w-8 h-8 text-muted mx-auto mb-2" />
@@ -448,24 +486,27 @@ export default function Inventory() {
                       ) : (
                         <>
                           {padTop > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padTop, padding: 0 }} /></tr>}
-                          {vItems.map(vi => (
-                            <DeviceRow key={filtered[vi.index].id} ref={virtualizer.measureElement} index={vi.index}
-                              d={filtered[vi.index]} showSiteCol={showSiteCol} isAdmin={isAdmin}
-                              onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
-                          ))}
+                          <AnimatePresence initial={false} custom={animating}>
+                            {vItems.map(vi => (
+                              <DeviceRow key={filtered[vi.index].id} ref={virtualizer.measureElement} index={vi.index}
+                                d={filtered[vi.index]} showSiteCol={showSiteCol} isAdmin={isAdmin}
+                                animating={animating && zoom === 100} order={vi.index - (vItems[0]?.index ?? 0)}
+                                onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
+                            ))}
+                          </AnimatePresence>
                           {padBottom > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padBottom, padding: 0 }} /></tr>}
                         </>
                       )}
                     </tbody>
                   </table>
-                </div>
+                </motion.div>
                 <p className="text-muted text-xs px-4 py-2.5 border-t border-border tabular">
-                  {t('inventory.recordCount', { n: filtered.length })}
+                  <CountLabel template={t('inventory.recordCount')} value={filtered.length} />
                   {selectedSite && <> · <span dir="auto">{selectedSite}</span></>}
                 </p>
               </div>
             </div>
-          </div>
+          </motion.div>
         )}
 
         <Suspense fallback={null}>

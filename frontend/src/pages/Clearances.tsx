@@ -3,20 +3,23 @@ import { RotateCcw, UserX, Loader2 } from 'lucide-react'
 import { useLang } from '../i18n'
 import { timeAgo } from '../lib/format'
 import { useClearances, useRestoreDevice } from '../lib/queries'
-import { TableSkeleton } from '../components/ui/Skeleton'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ClearancesSkeleton } from '../components/ui/Skeleton'
+import { useSkeleton, rowVariants, layoutTransition } from '../lib/motion'
 import { EmptyState } from '../components/ui/misc'
 
 export default function Clearances() {
   const { t } = useLang()
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useClearances()
   const restore = useRestoreDevice()
+  const loading = useSkeleton(isLoading)
   const devices = data?.pages.flatMap(p => p.items) ?? []
   const total = data?.pages[data.pages.length - 1]?.total ?? 0
 
   return (
     <Layout title={t('clearances.title')} subtitle={t('clearances.subtitle')}>
-      {isLoading ? (
-        <TableSkeleton rows={6} cols={6} />
+      {loading ? (
+        <ClearancesSkeleton />
       ) : devices.length === 0 ? (
         <div className="card"><EmptyState icon={<UserX className="w-6 h-6" />} title={t('clearances.empty')} text={t('clearances.emptyHint')} /></div>
       ) : (
@@ -35,8 +38,10 @@ export default function Clearances() {
                 </tr>
               </thead>
               <tbody>
-                {devices.map(d => (
-                  <tr key={d.id} className="border-b border-border/40 hover:bg-surface-2/40 transition-colors">
+                <AnimatePresence initial={true}>
+                {devices.map((d, i) => (
+                  <motion.tr key={d.id} layout="position" variants={rowVariants} custom={i} initial="hidden" animate="show" exit="exit"
+                    transition={layoutTransition} className="border-b border-border/40 hover:bg-surface-2/40 transition-colors">
                     <td className="td">
                       <p className="text-primary font-medium"><span dir="auto">{d.assigned_user?.name ?? '—'}</span></p>
                       <p className="text-muted text-xs"><span dir="ltr">{d.assigned_user?.email ?? ''}</span></p>
@@ -57,8 +62,9 @@ export default function Clearances() {
                         <RotateCcw className="w-3 h-3" />{t('clearances.restore')}
                       </button>
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
+                </AnimatePresence>
               </tbody>
             </table>
           </div>

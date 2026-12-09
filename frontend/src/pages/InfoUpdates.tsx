@@ -8,7 +8,9 @@ import { fieldLabel } from '../lib/labels'
 import { fmtDate } from '../lib/format'
 import { qk, useInfoLogs } from '../lib/queries'
 import { toast } from '../lib/toast'
-import { CardListSkeleton } from '../components/ui/Skeleton'
+import { AnimatePresence, motion } from 'framer-motion'
+import { InfoUpdatesSkeleton } from '../components/ui/Skeleton'
+import { useSkeleton, itemVariants, layoutTransition, EASE, fromStart, dur } from '../lib/motion'
 import { EmptyState, Avatar } from '../components/ui/misc'
 import type { InfoLog } from '../lib/types'
 
@@ -17,6 +19,7 @@ export default function InfoUpdates() {
   const qc = useQueryClient()
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfoLogs()
   const [expanded, setExpanded] = useState<number | null>(null)
+  const loading = useSkeleton(isLoading)
 
   const revert = useMutation({
     mutationFn: (log: InfoLog) => api.post(`/users/info-logs/${log.id}/revert`),
@@ -35,18 +38,19 @@ export default function InfoUpdates() {
 
   return (
     <Layout title={t('info.title')} subtitle={t('info.subtitle')}>
-      {isLoading ? (
-        <CardListSkeleton count={5} />
+      {loading ? (
+        <InfoUpdatesSkeleton />
       ) : logs.length === 0 ? (
         <div className="card"><EmptyState icon={<History className="w-6 h-6" />} title={t('info.empty')} /></div>
       ) : (
         <div className="space-y-3">
-          {grouped.map(userLogs => {
+          {grouped.map((userLogs, i) => {
             const user = userLogs[0].user
             const uid = userLogs[0].user_id
             const isExpanded = expanded === uid
             return (
-              <div key={uid} className="card overflow-hidden cv-auto">
+              <motion.div key={uid} layout="position" variants={itemVariants} custom={i} initial="hidden" animate="show"
+                transition={layoutTransition} className="card overflow-hidden">
                 <button onClick={() => setExpanded(isExpanded ? null : uid)} aria-expanded={isExpanded}
                   className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-surface-2/60 transition-colors text-start">
                   <Avatar name={user?.name} />
@@ -63,10 +67,14 @@ export default function InfoUpdates() {
                   <ChevronDown className={`w-4 h-4 text-muted shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                 </button>
 
+                <AnimatePresence initial={false}>
                 {isExpanded && (
-                  <div className="border-t border-border divide-y divide-border/40">
-                    {userLogs.map(log => (
-                      <div key={log.id} className="px-4 py-3 flex items-start gap-3">
+                  <motion.div key="body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: dur(0.32), ease: EASE }} className="border-t border-border divide-y divide-border/40 overflow-hidden">
+                    {userLogs.map((log, k) => (
+                      <motion.div key={log.id} className="px-4 py-3 flex items-start gap-3"
+                        initial={{ opacity: 0, x: fromStart(12) }} animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: dur(0.3), ease: EASE, delay: dur(0.08 + Math.min(k, 10) * 0.04) }}>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             <span className="text-xs font-semibold text-primary">{fieldLabel(log.field_name, lang)}</span>
@@ -90,11 +98,12 @@ export default function InfoUpdates() {
                             ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
                           {t('info.revert')}
                         </button>
-                      </div>
+                      </motion.div>
                     ))}
-                  </div>
+                  </motion.div>
                 )}
-              </div>
+                </AnimatePresence>
+              </motion.div>
             )
           })}
           <div className="flex items-center justify-between gap-3 pt-1">

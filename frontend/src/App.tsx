@@ -95,6 +95,8 @@ function FirstLoginGate({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      {/* Dot grid behind every page; its spotlight follows the mouse (lib/pointerFx.ts) */}
+      <div className="bg-grid" aria-hidden />
       <AuthProvider>
         {/* v7_startTransition keeps the current page on screen while the next page's chunk loads */}
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

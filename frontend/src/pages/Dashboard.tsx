@@ -5,13 +5,22 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLang } from '../i18n'
 import { roleLabel } from '../lib/labels'
 import { useStats } from '../lib/queries'
-import { Skeleton } from '../components/ui/Skeleton'
+import { motion } from 'framer-motion'
+import { DashboardSkeleton } from '../components/ui/Skeleton'
+import Count from '../components/ui/Count'
+import { useSkeleton, itemVariants, EASE, dur } from '../lib/motion'
+
+// Each tile rises in after the other; the inner card tilts toward the mouse
+const Tile = ({ i, children }: { i: number; children: React.ReactNode }) => (
+  <motion.div className="flex min-h-0" variants={itemVariants} custom={i} initial="hidden" animate="show">{children}</motion.div>
+)
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { t, lang } = useLang()
   const { data: stats, isLoading } = useStats()
+  const loading = useSkeleton(isLoading)
 
   const role = user?.role ?? ''
   const canSeeSessions  = role === 'Admin' || role === 'IT Support'
@@ -21,10 +30,9 @@ export default function Dashboard() {
   const laptopPct  = total > 0 ? Math.round((stats?.laptops  ?? 0) / total * 100) : 0
   const desktopPct = total > 0 ? Math.round((stats?.desktops ?? 0) / total * 100) : 0
 
-  // Big number, or a skeleton of the same size while loading (no layout shift)
+  // Big number that counts up from zero
   const Num = ({ v, accent }: { v?: number; accent?: boolean }) =>
-    isLoading ? <Skeleton className="h-[60px] w-28" />
-      : <p className={`text-6xl font-bold leading-none tabular ${accent ? 'text-accent' : 'text-primary'}`}>{v ?? '—'}</p>
+    <p className={`text-6xl font-bold leading-none tabular ${accent ? 'text-accent' : 'text-primary'}`}>{v == null ? '—' : <Count value={v} />}</p>
 
   const Head = ({ label, icon }: { label: string; icon: React.ReactNode }) => (
     <div className="flex items-start justify-between mb-3">
@@ -44,7 +52,8 @@ export default function Dashboard() {
         <span className="text-primary font-semibold tabular">{value}</span>
       </div>
       <div className="w-full bg-surface-3 rounded-full h-1.5">
-        <div className={`${color} h-1.5 rounded-full transition-[width] duration-700`} style={{ width: `${pct}%` }} />
+        <motion.div className={`${color} h-1.5 rounded-full`} initial={{ width: 0 }} animate={{ width: `${pct}%` }}
+          transition={{ duration: dur(0.9), ease: EASE, delay: dur(0.25) }} />
       </div>
     </div>
   )
@@ -75,18 +84,22 @@ export default function Dashboard() {
     </>
   )
 
-  const card = 'card p-6 flex flex-col text-start w-full'
+  const card = 'card p-6 flex flex-col text-start w-full flex-1'
 
   return (
     <Layout title={t('dash.title')} subtitle={t('dash.subtitle')}>
+      {loading ? <DashboardSkeleton /> : (
       <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-rows-2 gap-4 sm:flex-1 sm:min-h-0">
+        <Tile i={0}>
         {canSeeInventory ? (
-          <button onClick={() => navigate('/inventory')} className={`${card} group border-accent/30 bg-accent/5 hover:border-accent/50 transition-colors`}>{devicesCard}</button>
+          <button onClick={() => navigate('/inventory')} data-tilt className={`${card} group border-accent/30 bg-accent/5 hover:border-accent/50 transition-colors`}>{devicesCard}</button>
         ) : (
-          <div className={`${card} border-accent/30 bg-accent/5`}>{devicesCard}</div>
+          <div data-tilt className={`${card} border-accent/30 bg-accent/5`}>{devicesCard}</div>
         )}
+        </Tile>
 
-        <div className={card}>
+        <Tile i={1}>
+        <div data-tilt className={card}>
           <Head label={t('dash.employees')} icon={
             <div className="w-10 h-10 rounded-xl bg-surface-2 border border-border flex items-center justify-center shrink-0"><Users className="w-5 h-5 text-muted" /></div>} />
           <Num v={stats?.total_users} />
@@ -104,8 +117,10 @@ export default function Dashboard() {
             ))}
           </div>
         </div>
+        </Tile>
 
-        <button onClick={() => navigate('/tickets', { state: { view: 'analysis' } })} className={`${card} group hover:border-emerald-500/30 transition-colors`}>
+        <Tile i={2}>
+        <button data-tilt onClick={() => navigate('/tickets', { state: { view: 'analysis' } })} className={`${card} group hover:border-emerald-500/30 transition-colors`}>
           <Head label={t('dash.closedTickets')} icon={
             <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/20 group-hover:border-emerald-500/40 flex items-center justify-center shrink-0 transition-colors">
               <TicketCheck className="w-5 h-5 text-emerald-400" />
@@ -114,13 +129,17 @@ export default function Dashboard() {
           <p className="text-muted text-sm mt-2">{t('dash.resolved')}</p>
           <div className="mt-auto pt-6"><Link label={t('dash.viewAnalysis')} cls="text-emerald-400/80 group-hover:text-emerald-300" /></div>
         </button>
+        </Tile>
 
+        <Tile i={3}>
         {canSeeSessions ? (
-          <button onClick={() => navigate('/sessions')} className={`${card} group hover:border-accent/30 transition-colors`}>{sessionsBody}</button>
+          <button data-tilt onClick={() => navigate('/sessions')} className={`${card} group hover:border-accent/30 transition-colors`}>{sessionsBody}</button>
         ) : (
-          <div className={card}>{sessionsBody}</div>
+          <div data-tilt className={card}>{sessionsBody}</div>
         )}
+        </Tile>
       </div>
+      )}
     </Layout>
   )
 }

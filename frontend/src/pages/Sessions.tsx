@@ -7,7 +7,10 @@ import { useLang, type TKey } from '../i18n'
 import { roleBadge, roleLabel } from '../lib/labels'
 import { fmtDate } from '../lib/format'
 import { qk } from '../lib/queries'
-import { UserGridSkeleton } from '../components/ui/Skeleton'
+import { LayoutGroup, motion } from 'framer-motion'
+import { SessionsSkeleton, PingDot } from '../components/ui/Skeleton'
+import Count from '../components/ui/Count'
+import { useSkeleton, itemVariants, layoutTransition } from '../lib/motion'
 import { Avatar } from '../components/ui/misc'
 import type { AppUser } from '../lib/types'
 
@@ -41,7 +44,7 @@ function dedupe(data: AppUser[]) {
   return Array.from(seen.values())
 }
 
-const UserCard = memo(function UserCard({ user, status, refAt }: { user: AppUser; status: Status; refAt: number }) {
+const UserCard = memo(function UserCard({ user, status, refAt, i }: { user: AppUser; status: Status; refAt: number; i: number }) {
   const { t, lang } = useLang()
   const dot = status === 'active' ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]' : status === 'inactive' ? 'bg-stone-500' : 'bg-red-500/60'
   let duration = ''
@@ -50,7 +53,9 @@ const UserCard = memo(function UserCard({ user, status, refAt }: { user: AppUser
     duration = h > 0 ? t('time.hm', { h, m }) : t('time.m', { m })
   }
   return (
-    <div className="card cv-auto p-4 flex items-center gap-3">
+    // layoutId: when a refresh moves someone between sections, their card glides there
+    <motion.div layoutId={`session-${user.id}`} variants={itemVariants} custom={i} initial="hidden" animate="show" transition={layoutTransition} className="flex">
+    <div data-tilt className="card cv-auto p-4 flex items-center gap-3 flex-1 min-w-0">
       <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
       <Avatar name={user.name} />
       <div className="flex-1 min-w-0">
@@ -74,6 +79,7 @@ const UserCard = memo(function UserCard({ user, status, refAt }: { user: AppUser
         ) : <span className="text-xs text-red-400/80">{t('sessions.never')}</span>}
       </div>
     </div>
+    </motion.div>
   )
 })
 
@@ -86,13 +92,13 @@ function Section({ title, list, status, iconBg, icon, refAt }: {
       <div className="flex items-center gap-2.5 mb-3">
         <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${iconBg}`}>{icon}</div>
         <h2 className="text-sm font-semibold text-primary">{t(title)}</h2>
-        <span className="text-xs text-muted bg-surface-2 border border-border rounded-full px-2.5 py-0.5 tabular">{list.length}</span>
+        <span className="text-xs text-muted bg-surface-2 border border-border rounded-full px-2.5 py-0.5 tabular"><Count value={list.length} /></span>
       </div>
       {list.length === 0 ? (
         <div className="card p-5 text-center text-muted text-sm">{t('common.none')}</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-          {list.map(u => <UserCard key={u.id} user={u} status={status} refAt={refAt} />)}
+          {list.map((u, i) => <UserCard key={u.id} user={u} status={status} refAt={refAt} i={i} />)}
         </div>
       )}
     </section>
@@ -107,6 +113,7 @@ export default function Sessions() {
     refetchInterval: AUTO_REFRESH_MS,
     staleTime: 60_000,
   })
+  const loading = useSkeleton(isLoading)
 
   // Active = logged in within the last 2 h at the time of the last refresh
   const { active, inactive, never } = useMemo(() => {
@@ -140,18 +147,19 @@ export default function Sessions() {
       </div>
 
       <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-7">
-        {summary.map(([label, n, dot]) => (
-          <div key={label} className="card p-4 flex items-center gap-3">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} />
+        {summary.map(([label, n, dot], i) => (
+          <div key={label} data-tilt className="card p-4 flex items-center gap-3">
+            {loading ? <PingDot delay={i * 0.3} /> : <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} />}
             <div className="min-w-0">
               <p className="text-muted text-xs truncate">{t(label)}</p>
-              <p className="text-primary font-bold text-2xl leading-none mt-1 tabular">{isLoading ? '—' : n}</p>
+              <p className="text-primary font-bold text-2xl leading-none mt-1 tabular">{loading ? '—' : <Count value={n} />}</p>
             </div>
           </div>
         ))}
       </div>
 
-      {isLoading ? <UserGridSkeleton count={9} /> : (
+      {loading ? <SessionsSkeleton /> : (
+        <LayoutGroup>
         <div className="space-y-8">
           <Section title="sessions.activeTitle" list={active} status="active" refAt={dataUpdatedAt}
             iconBg="bg-emerald-500/15 text-emerald-400" icon={<Activity className="w-3.5 h-3.5" />} />
@@ -160,6 +168,7 @@ export default function Sessions() {
           <Section title="sessions.neverTitle" list={never} status="never" refAt={dataUpdatedAt}
             iconBg="bg-red-500/10 text-red-400" icon={<UserMinus className="w-3.5 h-3.5" />} />
         </div>
+        </LayoutGroup>
       )}
     </Layout>
   )

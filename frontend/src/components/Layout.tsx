@@ -1,5 +1,6 @@
 import { useState, lazy, Suspense } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
 import {
@@ -83,16 +84,20 @@ export default function Layout({ children, title, subtitle, actions }: LayoutPro
             <NavLink key={to} to={to}
               onClick={() => setMenuOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 border ${
-                  isActive
-                    ? 'bg-accent/12 text-accent border-accent/25'
-                    : 'text-muted border-transparent hover:text-stone-200 hover:bg-surface-2'
+                `nav-item relative isolate flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${
+                  isActive ? 'text-accent' : 'text-muted hover:text-stone-200 hover:bg-surface-2'
                 }`}
             >
               {({ isActive }) => (
                 <>
+                  {/* The highlight glides from the previous page's link to this one */}
+                  {isActive && (
+                    <motion.span layoutId="nav-active" aria-hidden
+                      className="absolute inset-0 -z-10 rounded-xl bg-accent/12 border border-accent/25"
+                      transition={{ type: 'spring', stiffness: 420, damping: 36 }} />
+                  )}
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-accent' : ''}`} />
-                  <span className="flex-1">{t(label)}</span>
+                  <span className="nav-label flex-1">{t(label)}</span>
                   {badge != null && badge > 0 && <CountBadge n={badge} />}
                   {isActive && !(badge != null && badge > 0) && <ChevronRight className="w-3.5 h-3.5 text-accent/70 rtl:-scale-x-100" />}
                 </>

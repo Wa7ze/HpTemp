@@ -11,7 +11,10 @@ import { DEPTS, deptLabel, priorityLabel, approvalLabel, roleLabel } from '../li
 import { timeAgo } from '../lib/format'
 import { useTickets, useApprovalsMy, useApprovalsHistory, useApproval } from '../lib/queries'
 import { Tabs, EmptyState, Avatar } from '../components/ui/misc'
-import { CardListSkeleton, TableSkeleton } from '../components/ui/Skeleton'
+import { AnimatePresence, motion } from 'framer-motion'
+import { TicketsSkeleton, AnalysisSkeleton } from '../components/ui/Skeleton'
+import Count, { CountLabel } from '../components/ui/Count'
+import { useSkeleton, itemVariants, rowVariants, viewVariants, layoutTransition, EASE, dur } from '../lib/motion'
 import Modal from '../components/ui/Modal'
 import { Field, FormActions } from '../components/ui/form'
 import type { Ticket } from '../lib/types'
@@ -72,7 +75,7 @@ const OpenCard = memo(function OpenCard({ t: ticket, expanded, isEditor, isPrivi
 }) {
   const { t, lang } = useLang()
   return (
-    <div className={`card cv-auto p-4 transition-colors hover:border-accent/30 ${ticket.priority === 'Urgent' ? 'border-red-500/25' : ''}`}>
+    <div data-tilt className={`card cv-auto p-4 transition-colors hover:border-accent/30 ${ticket.priority === 'Urgent' ? 'border-red-500/25' : ''}`}>
       <button type="button" className="w-full text-start flex items-start gap-3"
         onClick={() => (isEditor ? onEdit(ticket) : onToggle(ticket.id))} aria-expanded={isEditor ? undefined : expanded}>
         <div className="flex-1 min-w-0">
@@ -90,13 +93,18 @@ const OpenCard = memo(function OpenCard({ t: ticket, expanded, isEditor, isPrivi
         <span className="text-muted text-xs hidden sm:block shrink-0 pt-0.5">{timeAgo(ticket.created_at)}</span>
         {!isEditor && <ChevronDown className={`w-4 h-4 text-muted shrink-0 mt-0.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
       </button>
-      {expanded && !isEditor && (
-        <div className="mt-3 pt-3 border-t border-border">
-          <p className="text-muted text-[11px] font-semibold uppercase tracking-wide mb-1">{t('ticket.description')}</p>
-          <p className="text-primary text-sm whitespace-pre-line"><span dir="auto">{ticket.description}</span></p>
-          <ContactInfo t={ticket} />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {expanded && !isEditor && (
+          <motion.div key="details" className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }} transition={{ duration: dur(0.3), ease: EASE }}>
+            <div className="mt-3 pt-3 border-t border-border">
+              <p className="text-muted text-[11px] font-semibold uppercase tracking-wide mb-1">{t('ticket.description')}</p>
+              <p className="text-primary text-sm whitespace-pre-line"><span dir="auto">{ticket.description}</span></p>
+              <ContactInfo t={ticket} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 })
@@ -109,6 +117,7 @@ export default function Tickets() {
   const { data: myPending = [] } = useApprovalsMy()
   const { data: myHistory = [] } = useApprovalsHistory()
   const approval = useApproval()
+  const loading = useSkeleton(isLoading)
 
   const [showNew, setShowNew] = useState(false)
   const [editing, setEditing] = useState<Ticket | null>(null)
@@ -192,10 +201,10 @@ export default function Tickets() {
       <div className="flex items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-4 text-sm tabular">
           <span className="flex items-center gap-2 text-primary font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />{t('tickets.openCount', { n: derived.openFiltered.length })}
+            <span className="w-2 h-2 rounded-full bg-emerald-400" /><CountLabel template={t('tickets.openCount')} value={derived.openFiltered.length} />
           </span>
           <span className="flex items-center gap-2 text-muted">
-            <span className="w-2 h-2 rounded-full bg-muted" />{t('tickets.closedCount', { n: derived.closedFiltered.length })}
+            <span className="w-2 h-2 rounded-full bg-muted" /><CountLabel template={t('tickets.closedCount')} value={derived.closedFiltered.length} />
           </span>
         </div>
         <button onClick={() => setShowNew(true)} className="btn-primary">
@@ -203,8 +212,8 @@ export default function Tickets() {
         </button>
       </div>
 
-      {isLoading ? (
-        <CardListSkeleton count={5} />
+      {loading ? (
+        <TicketsSkeleton />
       ) : derived.deptTotal === 0 ? (
         <EmptyState icon={<TicketCheck className="w-6 h-6" />} title={t('tickets.empty')} text={t('tickets.emptyHint')}
           action={<button onClick={() => setShowNew(true)} className="btn-primary"><Plus className="w-4 h-4" />{t('tickets.report')}</button>} />
@@ -215,11 +224,17 @@ export default function Tickets() {
               <h3 className="flex items-center gap-2 mb-3 text-sm font-semibold text-primary">
                 <Clock className="w-4 h-4 text-emerald-400" />{t('status.Open')}
               </h3>
+              {/* Filtering by department: cards that stay glide into place, others shrink away, new ones rise in */}
               <div className="space-y-2">
-                {derived.openFiltered.map(tk => (
-                  <OpenCard key={tk.id} t={tk} expanded={expanded === tk.id} isEditor={isEditor} isPrivileged={isPrivileged}
-                    onEdit={setEditing} onToggle={toggle} />
-                ))}
+                <AnimatePresence mode="popLayout">
+                  {derived.openFiltered.map((tk, i) => (
+                    <motion.div key={tk.id} layout="position" variants={itemVariants} custom={i} initial="hidden" animate="show" exit="exit"
+                      transition={layoutTransition}>
+                      <OpenCard t={tk} expanded={expanded === tk.id} isEditor={isEditor} isPrivileged={isPrivileged}
+                        onEdit={setEditing} onToggle={toggle} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             </section>
           )}
@@ -228,7 +243,7 @@ export default function Tickets() {
             <section>
               <h3 className="flex items-center gap-2 mb-3 text-sm font-semibold text-muted">
                 <CheckCircle2 className="w-4 h-4" />{t('status.Closed')}
-                <span className="text-xs bg-surface-2 border border-border rounded-full px-2 py-0.5 tabular">{derived.closedFiltered.length}</span>
+                <span className="text-xs bg-surface-2 border border-border rounded-full px-2 py-0.5 tabular"><Count value={derived.closedFiltered.length} /></span>
               </h3>
               <div className="card overflow-hidden">
                 <div className="overflow-x-auto">
@@ -245,9 +260,12 @@ export default function Tickets() {
                       </tr>
                     </thead>
                     <tbody>
-                      {derived.closedFiltered.slice(0, closedShown).map(tk => (
+                      <AnimatePresence>
+                      {derived.closedFiltered.slice(0, closedShown).map((tk, i) => (
                         <Fragment key={tk.id}>
-                          <tr className="border-b border-border/40 hover:bg-surface-2/40 transition-colors cursor-pointer"
+                          <motion.tr layout="position" variants={rowVariants} custom={i} initial="hidden" animate="show" exit="exit"
+                            transition={layoutTransition}
+                            className="border-b border-border/40 hover:bg-surface-2/40 transition-colors cursor-pointer"
                             onClick={() => toggle(tk.id)} aria-expanded={expanded === tk.id}>
                             <td className="td"><p className="text-primary font-medium max-w-[28ch] truncate"><span dir="auto">{tk.title}</span></p></td>
                             <td className="td"><DeptBadge d={tk.assigned_to} /></td>
@@ -262,9 +280,10 @@ export default function Tickets() {
                             </td>
                             <td className="td text-muted text-xs">{timeAgo(tk.updated_at)}</td>
                             <td className="td text-muted"><ChevronDown className={`w-3.5 h-3.5 transition-transform ${expanded === tk.id ? 'rotate-180' : ''}`} /></td>
-                          </tr>
+                          </motion.tr>
                           {expanded === tk.id && (
-                            <tr className="bg-surface-2/30 border-b border-border/40">
+                            <motion.tr key="details" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                              transition={{ duration: dur(0.25), ease: EASE }} className="bg-surface-2/30 border-b border-border/40">
                               <td colSpan={isPrivileged ? 7 : 6} className="px-4 py-4 whitespace-normal">
                                 <div className="space-y-3 max-w-3xl">
                                   <div>
@@ -285,10 +304,11 @@ export default function Tickets() {
                                   )}
                                 </div>
                               </td>
-                            </tr>
+                            </motion.tr>
                           )}
                         </Fragment>
                       ))}
+                      </AnimatePresence>
                     </tbody>
                   </table>
                 </div>
@@ -307,7 +327,7 @@ export default function Tickets() {
   )
 
   // ── Analysis view ──────────────────────────────────────────────────────────
-  const analysisView = isLoading ? <TableSkeleton rows={4} cols={4} /> : analysisFocus !== null ? (
+  const analysisView = loading ? <AnalysisSkeleton /> : analysisFocus !== null ? (
     <>
       <button onClick={() => setAnalysisFocus(null)} className="btn-ghost -ms-3 mb-4">
         <ChevronLeft className="w-4 h-4 rtl:-scale-x-100" />{t('tickets.backToOverview')}
@@ -323,14 +343,14 @@ export default function Tickets() {
             <th className="th">{t('tickets.submittedBy')}</th><th className="th">{t('tickets.closedWhen')}</th>
           </tr></thead>
           <tbody>
-            {focused.map(tk => (
-              <tr key={tk.id} className="border-b border-border/40 hover:bg-surface-2/40">
+            {focused.map((tk, i) => (
+              <motion.tr key={tk.id} variants={rowVariants} custom={i} initial="hidden" animate="show" className="border-b border-border/40 hover:bg-surface-2/40">
                 <td className="td text-primary font-medium"><span dir="auto">{tk.title}</span></td>
                 <td className="td"><DeptBadge d={tk.assigned_to} /></td>
                 <td className="td"><PriorityBadge p={tk.priority} /></td>
                 <td className="td text-muted text-xs"><span dir="auto">{tk.creator?.name ?? '—'}</span></td>
                 <td className="td text-muted text-xs">{timeAgo(tk.updated_at)}</td>
-              </tr>
+              </motion.tr>
             ))}
           </tbody>
         </table>
@@ -345,32 +365,41 @@ export default function Tickets() {
         </p>
         <div className="flex items-center gap-2 text-xs">
           <span className="text-muted">{t('tickets.sortBy')}</span>
-          {(['count', 'name'] as const).map(s => (
-            <button key={s} onClick={() => setAnalysisSort(s)}
-              className={`btn-sm rounded-lg transition-colors ${analysisSort === s ? 'bg-accent text-white' : 'bg-surface-2 text-muted hover:text-primary'}`}>
-              {t(s === 'count' ? 'tickets.sortCount' : 'tickets.sortName')}
-            </button>
-          ))}
+          <div className="flex gap-1 p-1 rounded-xl bg-surface-2 border border-border">
+            {(['count', 'name'] as const).map(s => (
+              <button key={s} onClick={() => setAnalysisSort(s)}
+                className={`seg relative h-7 px-3 text-xs rounded-lg border-0 bg-transparent ${analysisSort === s ? '!text-white' : ''}`}>
+                {analysisSort === s && (
+                  <motion.span layoutId="analysis-sort" className="absolute inset-0 -z-10 rounded-lg bg-accent"
+                    transition={{ type: 'spring', stiffness: 500, damping: 38 }} />
+                )}
+                <span className="relative">{t(s === 'count' ? 'tickets.sortCount' : 'tickets.sortName')}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-        {DEPTS.map(d => (
-          <div key={d} className="card p-4 flex items-center gap-3">
+        {DEPTS.map((d, i) => (
+          <motion.div key={d} data-tilt variants={itemVariants} custom={i} initial="hidden" animate="show" className="card p-4 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-surface-2 border border-border flex items-center justify-center text-muted"><DeptIcon d={d} /></div>
             <div>
               <p className="text-muted text-xs">{deptLabel(d, lang)}</p>
-              <p className="text-primary font-bold text-xl tabular">{derived.closedByDept[d] ?? 0}</p>
+              <p className="text-primary font-bold text-xl tabular"><Count value={derived.closedByDept[d] ?? 0} /></p>
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
       {closerStats.length === 0 ? (
         <div className="card"><EmptyState icon={<BarChart3 className="w-6 h-6" />} title={t('tickets.noClosed')} /></div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          {closerStats.map(({ user: u, count, depts }) => (
-            <button key={u.id} onClick={() => setAnalysisFocus(u.id)}
-              className="card p-4 text-start hover:border-accent/30 hover:bg-surface-2/50 transition-colors">
+          {closerStats.map(({ user: u, count, depts }, i) => (
+            // Changing the sort makes the cards glide to their new order
+            <motion.div key={u.id} layout="position" variants={itemVariants} custom={i} initial="hidden" animate="show"
+              transition={layoutTransition} className="flex">
+            <button data-tilt onClick={() => setAnalysisFocus(u.id)}
+              className="card p-4 text-start flex-1 hover:border-accent/30 hover:bg-surface-2/50 transition-colors">
               <div className="flex items-center gap-2.5 mb-3">
                 <Avatar name={u.name} />
                 <div className="min-w-0">
@@ -378,7 +407,7 @@ export default function Tickets() {
                   <p className="text-muted text-xs">{u.role ? roleLabel(u.role, lang) : t('tickets.staff')}</p>
                 </div>
               </div>
-              <p className="text-accent text-2xl font-bold tabular">{count}</p>
+              <p className="text-accent text-2xl font-bold tabular"><Count value={count} /></p>
               <p className="text-muted text-xs mt-0.5">{t('tickets.ticketsClosed')}</p>
               <div className="flex flex-wrap gap-1 mt-2">
                 {Object.entries(depts).map(([dept, n]) => (
@@ -386,6 +415,7 @@ export default function Tickets() {
                 ))}
               </div>
             </button>
+            </motion.div>
           ))}
         </div>
       )}
@@ -404,6 +434,8 @@ export default function Tickets() {
         { key: 'history', label: t('approvals.history'), count: myHistory.length },
       ]} />
 
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={approvalTab} variants={viewVariants} initial="enter" animate="center" exit="leave">
       {approvalTab === 'overview' && isEditor && (derived.approvalTickets.length === 0 ? (
         <div className="card"><EmptyState icon={<ShieldCheck className="w-6 h-6" />} title={t('approvals.noneYet')} /></div>
       ) : (
@@ -411,14 +443,14 @@ export default function Tickets() {
           <table className="w-full text-sm whitespace-nowrap">
             {tableHead(['approvals.ticket', 'tickets.submittedBy', 'approvals.approver', 'approvals.status', 'approvals.resolvedBy'])}
             <tbody>
-              {derived.approvalTickets.map(tk => (
-                <tr key={tk.id} className="border-b border-border/40 hover:bg-surface-2/40 cursor-pointer" onClick={() => setEditing(tk)}>
+              {derived.approvalTickets.map((tk, i) => (
+                <motion.tr key={tk.id} variants={rowVariants} custom={i} initial="hidden" animate="show" className="border-b border-border/40 hover:bg-surface-2/40 cursor-pointer" onClick={() => setEditing(tk)}>
                   <td className="td"><p className="text-primary font-medium"><span dir="auto">{tk.title}</span></p><p className="text-muted text-xs">{deptLabel(tk.assigned_to, lang)}</p></td>
                   <td className="td text-muted text-xs"><span dir="auto">{tk.creator?.name ?? '—'}</span></td>
                   <td className="td text-muted text-xs"><span dir="auto">{tk.approver?.name ?? '—'}</span></td>
                   <td className="td"><ApprovalBadge status={tk.approval_status} /></td>
                   <td className="td text-muted text-xs"><span dir="auto">{tk.approval_resolver?.name ?? '—'}</span></td>
-                </tr>
+                </motion.tr>
               ))}
             </tbody>
           </table>
@@ -429,8 +461,11 @@ export default function Tickets() {
         <div className="card"><EmptyState icon={<ShieldCheck className="w-6 h-6" />} title={t('approvals.nonePending')} /></div>
       ) : (
         <div className="space-y-3">
-          {myPending.map(tk => (
-            <div key={tk.id} className="card p-4 space-y-3">
+          <AnimatePresence mode="popLayout">
+          {myPending.map((tk, i) => (
+            <motion.div key={tk.id} layout="position" variants={itemVariants} custom={i} initial="hidden" animate="show"
+              exit={{ opacity: 0, x: 40 * (document.documentElement.dir === 'rtl' ? -1 : 1), transition: { duration: dur(0.25) } }}
+              transition={layoutTransition} className="card p-4 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap mb-1.5"><DeptBadge d={tk.assigned_to} /><PriorityBadge p={tk.priority} /></div>
@@ -448,8 +483,9 @@ export default function Tickets() {
                   <ThumbsDown className="w-3.5 h-3.5" />{t('approvals.deny')}
                 </button>
               </div>
-            </div>
+            </motion.div>
           ))}
+          </AnimatePresence>
         </div>
       ))}
 
@@ -460,19 +496,21 @@ export default function Tickets() {
           <table className="w-full text-sm whitespace-nowrap">
             {tableHead(['approvals.ticket', 'tickets.submittedBy', 'approvals.status', 'approvals.reason', 'approvals.resolved'])}
             <tbody>
-              {myHistory.map(tk => (
-                <tr key={tk.id} className="border-b border-border/40 hover:bg-surface-2/40">
+              {myHistory.map((tk, i) => (
+                <motion.tr key={tk.id} variants={rowVariants} custom={i} initial="hidden" animate="show" className="border-b border-border/40 hover:bg-surface-2/40">
                   <td className="td"><p className="text-primary font-medium"><span dir="auto">{tk.title}</span></p><p className="text-muted text-xs">{deptLabel(tk.assigned_to, lang)}</p></td>
                   <td className="td text-muted text-xs"><span dir="auto">{tk.creator?.name ?? '—'}</span></td>
                   <td className="td"><ApprovalBadge status={tk.approval_status} /></td>
                   <td className="td text-muted text-xs max-w-[200px] truncate"><span dir="auto">{tk.resolution_notes ?? '—'}</span></td>
                   <td className="td text-muted text-xs">{timeAgo(tk.approval_resolved_at ?? tk.updated_at)}</td>
-                </tr>
+                </motion.tr>
               ))}
             </tbody>
           </table>
         </div></div>
       ))}
+      </motion.div>
+      </AnimatePresence>
     </>
   )
 
@@ -482,7 +520,11 @@ export default function Tickets() {
       subtitle={isAdmin ? t('tickets.subtitleAll') : isPrivileged ? t('tickets.subtitleRole') : t('tickets.subtitleMine')}
     >
       {viewTabs}
-      {view === 'analysis' && isEditor ? analysisView : view === 'approvals' ? approvalsView : ticketsView}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={view} variants={viewVariants} initial="enter" animate="center" exit="leave">
+          {view === 'analysis' && isEditor ? analysisView : view === 'approvals' ? approvalsView : ticketsView}
+        </motion.div>
+      </AnimatePresence>
 
       {denyTicket && (
         <Modal size="md" title={t('approvals.denyTitle')} subtitle={<span dir="auto">{denyTicket.title}</span>}

@@ -150,7 +150,7 @@
     @apply flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap
            text-muted border-transparent hover:text-primary hover:border-border transition-colors;
   }
-  .tab[aria-selected='true'] { @apply text-accent border-accent; }
+  .tab[aria-selected='true'] { @apply text-accent; }
 
   /* ── Tables ────────────────────────────────────────────────────────────── */
   .th { @apply text-start px-4 py-2.5 text-muted text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap; }
@@ -185,3 +185,187 @@
 }
 
 @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Page skeletons — every page has its own motion (see components/ui/Skeleton.tsx)
+   ════════════════════════════════════════════════════════════════════════════ */
+html { --dir: 1; }
+html[dir='rtl'] { --dir: -1; }
+
+.skel { border-radius: 0.5rem; background-color: #211C16; }
+
+/* Dashboard: odometer digits roll, an icon ring spins, bars charge */
+.skel-roll { animation: skelRoll 0.9s linear infinite; }
+.skel-roll { -webkit-mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); }
+@keyframes skelRoll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.skel-spin { position: relative; overflow: hidden; background: #211C16; }
+.skel-spin::before { content: ''; position: absolute; inset: -50%; background: conic-gradient(rgba(255,149,80,0.6), transparent 35%); animation: skelSpin 1.1s linear infinite; }
+.skel-spin::after { content: ''; position: absolute; inset: 2px; border-radius: 10px; background: #211C16; }
+@keyframes skelSpin { to { transform: rotate(360deg); } }
+.skel-charge { width: 0; animation: skelCharge 1.3s cubic-bezier(0.22,1,0.36,1) infinite; }
+@keyframes skelCharge { 0% { width: 0; opacity: 1; } 60% { width: 100%; opacity: 1; } 100% { width: 100%; opacity: 0; } }
+
+/* Tickets: cards drop in with a little bounce, one after another */
+.skel-drop { animation: skelDrop 2s cubic-bezier(0.34,1.56,0.64,1) infinite both; }
+@keyframes skelDrop {
+  0%   { opacity: 0; transform: translateY(-22px) scale(0.97); }
+  18%  { opacity: 1; transform: none; }
+  80%  { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(6px); }
+}
+
+/* Analysis: equaliser bars */
+.skel-eq { animation: skelEq 1s ease-in-out infinite alternate both; }
+@keyframes skelEq { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+
+/* Inventory: a scan beam runs down the table, each row lights up as it passes */
+.skel-scan > td { animation: skelScan 1.6s linear infinite; animation-delay: inherit; }
+@keyframes skelScan { 0%, 100% { background-color: transparent; } 6% { background-color: rgba(255,149,80,0.10); } 30% { background-color: transparent; } }
+.skel-beam {
+  position: absolute; inset-inline: 0; top: 40px; height: 2px; z-index: 25; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #FF9550 30%, #FFB27F 50%, #FF9550 70%, transparent);
+  box-shadow: 0 0 18px 4px rgba(255,149,80,0.30);
+  animation: skelBeam 1.6s linear infinite;
+}
+@keyframes skelBeam { from { top: 40px; opacity: 1; } 92% { opacity: 1; } to { top: 100%; opacity: 0; } }
+
+/* Clearances: rows slide in from the start, then get swept away to the end */
+.skel-sweep { animation: skelSweep 1.9s cubic-bezier(0.22,1,0.36,1) infinite both; }
+@keyframes skelSweep {
+  0%   { opacity: 0; transform: translateX(calc(-28px * var(--dir))); }
+  20%  { opacity: 1; transform: none; }
+  72%  { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateX(calc(60px * var(--dir))); }
+}
+
+/* Sessions: avatars send out radar pings, status dots blink */
+.skel-ping::after {
+  content: ''; position: absolute; inset: 0; border-radius: 9999px; border: 2px solid rgba(52,211,153,0.6);
+  animation: skelPing 1.4s cubic-bezier(0,0,0.2,1) infinite; animation-delay: inherit;
+}
+@keyframes skelPing { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(2.1); opacity: 0; } }
+.skel-blink { animation: skelBlink 1.2s steps(2, jump-none) infinite; }
+@keyframes skelBlink { from { opacity: 0.25; } to { opacity: 1; } }
+
+/* Info updates: lines type themselves out behind a blinking caret */
+.skel-type { width: var(--w); }
+.skel-type::before {
+  content: ''; display: block; height: 100%; width: 0; border-radius: 0.375rem; background: #2B2520;
+  border-inline-end: 2px solid #FF9550;
+  animation: skelType 1.8s steps(14, end) infinite, skelCaret 0.45s steps(2, jump-none) infinite;
+  animation-delay: inherit;
+}
+@keyframes skelType { 0% { width: 14%; } 65% { width: 100%; } 100% { width: 100%; } }
+@keyframes skelCaret { from { border-color: #FF9550; } to { border-color: transparent; } }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Background dot grid (static everywhere; the spotlight follows the mouse on desktop)
+   --mx / --my are set on <html> by lib/pointerFx.ts
+   ════════════════════════════════════════════════════════════════════════════ */
+.bg-grid {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255,190,130,0.075) 1px, transparent 1.6px);
+  background-size: 26px 26px;
+  background-position: center;
+}
+.bg-grid::before, .bg-grid::after { content: ''; position: absolute; inset: 0; background-size: 26px 26px; background-position: center; opacity: 0; transition: opacity 0.4s; }
+/* Mid ring: brighter dots */
+.bg-grid::before {
+  background-image: radial-gradient(circle, rgba(255,160,100,0.45) 1.4px, transparent 2px);
+  -webkit-mask-image: radial-gradient(260px circle at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%);
+          mask-image: radial-gradient(260px circle at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%);
+}
+/* Core: large, hot dots plus a soft glow */
+.bg-grid::after {
+  background-image:
+    radial-gradient(circle, rgba(255,175,120,0.95) 2.2px, transparent 2.9px),
+    radial-gradient(180px circle at var(--mx, -999px) var(--my, -999px), rgba(255,149,80,0.07), transparent 100%);
+  background-size: 26px 26px, 100% 100%;
+  background-position: center, 0 0;
+  -webkit-mask-image: radial-gradient(110px circle at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%);
+          mask-image: radial-gradient(110px circle at var(--mx, -999px) var(--my, -999px), #000 0%, transparent 100%);
+}
+html.fx-on .bg-grid::before, html.fx-on .bg-grid::after { opacity: 1; }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Pointer effects — desktop (fine pointer + hover) only. lib/pointerFx.ts adds
+   html.fx and keeps --px/--py (pointer inside the element) on hovered elements.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+/* Cards: a glowing border and a soft light that follow the pointer */
+/* In the components layer so utilities such as `absolute` still win */
+@layer components {
+  :where(html.fx) .card { position: relative; }
+  :where(html.fx) :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success, .icon-btn, .btn-ghost, .seg, .tab, .nav-item) { position: relative; overflow: hidden; isolation: isolate; }
+}
+:where(html.fx) .card::before,
+:where(html.fx) .card::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  opacity: 0; transition: opacity 0.3s;
+}
+:where(html.fx) .card::before {
+  background: radial-gradient(380px circle at var(--px, 50%) var(--py, 50%), rgba(255,170,110,0.05), transparent 70%);
+}
+:where(html.fx) .card::after {
+  z-index: 2; padding: 1px;
+  background: radial-gradient(240px circle at var(--px, 50%) var(--py, 50%), rgba(255,149,80,0.65), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+html.fx .card:hover::before, html.fx .card:hover::after { opacity: 1; }
+
+/* Tilt: cards marked data-tilt lean toward the pointer */
+html.fx [data-tilt] {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+  transition: transform 0.35s cubic-bezier(0.22,1,0.36,1), border-color 0.15s, background-color 0.15s, box-shadow 0.3s;
+}
+html.fx [data-tilt]:hover { box-shadow: 0 18px 48px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,190,130,0.08); }
+
+/* Buttons: magnetic pull, a light under the pointer, ripple + press on click */
+html.fx :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success, .icon-btn) { translate: var(--tx, 0px) var(--ty, 0px); }
+html.fx :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success) { transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.2s, transform 0.12s, translate 0.25s cubic-bezier(0.22,1,0.36,1); }
+html.fx .icon-btn { transition: color 0.15s, background-color 0.15s, translate 0.25s cubic-bezier(0.22,1,0.36,1), scale 0.12s; }
+html.fx :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success, .icon-btn, .btn-ghost, .seg, .nav-item)::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(90px circle at var(--px, 50%) var(--py, 50%), rgba(255,220,190,0.16), transparent 70%);
+  opacity: 0; transition: opacity 0.2s;
+}
+html.fx :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-success, .icon-btn, .btn-ghost, .seg, .nav-item):hover:not(:disabled)::after { opacity: 1; }
+html.fx :is(.icon-btn, .btn-ghost, .nav-item, .seg, .tab):active:not(:disabled) { scale: 0.95; }
+html.fx :is(.btn-ghost, .nav-item, .seg, .tab) { transition-property: color, background-color, border-color, scale; transition-duration: 0.15s; }
+.fx-ripple {
+  position: absolute; border-radius: 9999px; pointer-events: none; z-index: -1;
+  background: radial-gradient(circle, rgba(255,230,210,0.35), rgba(255,149,80,0.12) 60%, transparent 70%);
+  transform: translate(-50%, -50%) scale(0); animation: fxRipple 0.6s cubic-bezier(0.22,1,0.36,1) forwards;
+}
+@keyframes fxRipple { to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+
+/* Table rows: a spotlight follows the pointer along the row; a flash on click */
+html.fx tbody tr:hover > td {
+  background-image: radial-gradient(220px circle at var(--mx) var(--my), rgba(255,149,80,0.075), transparent 70%);
+  background-attachment: fixed;
+}
+html.fx tbody tr:active > td { background-color: rgba(255,149,80,0.09); transition: background-color 0s; }
+tbody tr > td { transition: background-color 0.35s; }
+
+/* Inputs: light follows the pointer on hover */
+html.fx .input:hover:not(:disabled):not(:focus) {
+  background-image: radial-gradient(140px circle at var(--mx) var(--my), rgba(255,149,80,0.07), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Sidebar nav: the label slides a little, the icon nudges */
+html.fx .nav-item > svg:first-of-type { transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1); }
+html.fx .nav-item:hover > svg:first-of-type { transform: translateX(calc(2px * var(--dir))) scale(1.12) rotate(calc(-6deg * var(--dir))); }
+html.fx .nav-item > .nav-label { transition: transform 0.25s cubic-bezier(0.22,1,0.36,1); }
+html.fx .nav-item:hover > .nav-label { transform: translateX(calc(3px * var(--dir))); }
+
+/* Inputs everywhere: a quick glow pulse when they gain focus */
+.input:focus { animation: focusPulse 0.55s ease-out; }
+@keyframes focusPulse {
+  0%   { box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 0 0 0 rgba(255,149,80,0.45); }
+  60%  { box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 0 0 7px rgba(255,149,80,0); }
+  100% { box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 0 0 3px rgba(255,149,80,0.16); }
+}
+
