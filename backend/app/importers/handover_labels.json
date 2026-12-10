@@ -1,0 +1,68 @@
+{
+  "_help": "Label variants for the Word handover-form parser. Matching ignores case, spaces, dots and colons, and Arabic diacritics. A cell like 'الاسمName' matches if its Arabic part OR its English part is listed. 'side' limits a label to the From (IT) table, the To (receiver) table, or any. To support a new label, add one string to the right list.",
+  "sections": {
+    "from": ["From", "من", "Issued by", "Handed over by"],
+    "to": ["To", "إلى", "الى", "Received by side"]
+  },
+  "fields": {
+    "employee_name": { "side": "to", "labels": ["Received by", "Receiver", "Receiver Name", "Employee Name", "Employee", "Name", "Full Name", "اسم المستلم", "اسم الموظف", "المستلم", "الاسم"] },
+    "employee_no": { "side": "to", "labels": ["Employee No", "Employee Number", "Emp No", "Emp Number", "Staff No", "Staff ID", "Employee ID", "ID No", "الرقم الوظيفي", "رقم الموظف"] },
+    "job_title": { "side": "to", "labels": ["Title", "Job Title", "Position", "Designation", "المنصب", "المسمى الوظيفي", "الوظيفة"] },
+    "department": { "side": "to", "labels": ["Department", "Dept", "Section", "الإدارة", "الادارة", "القسم", "الجهة"] },
+    "company": { "side": "to", "labels": ["Company", "Business Unit", "BU", "الشركة"] },
+    "manager": { "side": "to", "labels": ["Direct Manager", "Line Manager", "Manager", "Supervisor", "المدير المباشر", "المدير", "الرئيس المباشر"] },
+    "date": { "side": "any", "labels": ["Date", "Handover Date", "Issue Date", "التاريخ", "تاريخ التسليم"] },
+    "form_no": { "side": "any", "labels": ["No", "Form No", "Ref No", "Reference", "الرقم", "رقم النموذج"] },
+    "computer_name": { "side": "any", "labels": ["Computer Name", "PC Name", "Hostname", "Host Name", "Device Name", "اسم الجهاز", "اسم الكمبيوتر"] },
+    "os": { "side": "any", "labels": ["OS", "Operating System", "Windows Version", "نظام التشغيل"] },
+    "it_dept": { "side": "from", "labels": ["Dept", "Department", "الجهة", "الإدارة"] },
+    "it_location": { "side": "from", "labels": ["Location", "Site", "الموقع"] },
+    "issued_by": { "side": "from", "labels": ["Name", "Issued by", "IT Staff", "الاسم"] },
+    "installed_by": { "side": "from", "labels": ["Installed by", "Installed", "ركب بواسطة", "تركيب بواسطة"] },
+    "it_manager": { "side": "from", "labels": ["Manager", "IT Manager", "المدير"] },
+    "form_type": {
+      "side": "any",
+      "labels": ["Type", "Request Type", "Handover Type", "النوع"],
+      "options": { "new": ["New", "جديد"], "maintenance": ["Maintenance", "صيانة"], "relocation": ["Relocation", "Transfer", "نقل"] }
+    }
+  },
+  "device_columns": {
+    "type": ["Product Type", "Device Type", "Item", "Description", "نوع الجهاز", "الصنف"],
+    "model": ["Model", "Model No", "موديل الجهاز", "الموديل"],
+    "brand": ["Brand", "Make", "Manufacturer", "ماركة الجهاز", "الماركة"],
+    "serial": ["Serial No", "Serial Number", "Serial", "S/N", "SN", "رقم المسلسل", "الرقم التسلسلي"],
+    "computer_name": ["Computer Name", "PC Name", "Hostname", "اسم الجهاز"],
+    "os": ["OS", "Operating System", "نظام التشغيل"],
+    "request_no": ["Request No", "Request Number", "الرقم الطلب", "رقم الطلب"],
+    "remarks": ["Remarks", "Notes", "ملاحظات"]
+  },
+  "device_status_columns": ["Replacement", "New", "Registered", "Returned", "استبدال", "جديد", "مسجل"],
+  "device_types": {
+    "Laptop": ["Laptop", "Notebook", "جهاز لابتوب", "لابتوب", "حاسب محمول"],
+    "Desktop": ["Desktop", "PC", "Computer", "جهاز مكتبي", "حاسب مكتبي"],
+    "Tablet": ["Tablet", "iPad", "جهاز لوحي", "تابلت"],
+    "Monitor": ["Monitor", "Screen", "Display", "شاشة", "شاشه"]
+  },
+  "accessories": {
+    "Keyboard": ["Keyboard", "كيبورد", "لوحة مفاتيح"],
+    "Mouse": ["Mouse", "ماوس", "فأرة"],
+    "Printer": ["Printer", "طابعة"],
+    "Scanner": ["Scanner", "سكانر", "ماسح ضوئي"],
+    "Speakers": ["Speakers", "Speaker", "سماعات"],
+    "Headset": ["Headset", "Headphones", "سماعة رأس"],
+    "VGA Card": ["VGA Card", "Graphics Card", "كرت شاشة"],
+    "Memory": ["Memory", "RAM", "كرت ذاكرة", "ذاكرة"],
+    "Hard disk": ["Hard disk", "Hard drive", "HDD", "SSD", "External drive", "هاردسك", "هارد ديسك", "قرص صلب"],
+    "Pen": ["Pen", "Stylus", "قلم"],
+    "Dock": ["Dock Station", "Docking Station", "Dock", "Docking"],
+    "Bag": ["Bag", "Laptop Bag", "حقيبة", "شنطة"],
+    "Charger": ["Charger", "Adapter", "شاحن"],
+    "LAN Port": ["LAN Port", "LAN Adapter", "USB LAN"]
+  },
+  "ignore": [
+    "Signature", "Sign", "Receiver Signature", "Manager Sig", "Manager Signature", "D.M. Signature", "DM Signature",
+    "التوقيع", "توقيع المستلم", "توقيع المدير", "توقيع المدير المباشر",
+    "Declaration", "IT Properties & Equipments Custody Form", "Custody Form",
+    "نموذج إستلام معدات وممتلكات تقنية المعلومات", "نموذج استلام معدات وممتلكات تقنية المعلومات"
+  ]
+}

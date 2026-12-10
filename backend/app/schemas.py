@@ -28,6 +28,16 @@ class UserCreate(UserBase):
 class UserUpdate(BaseModel):
     email: Optional[str] = None
     role: Optional[str] = None
+    name: Optional[str] = None
+    title: Optional[str] = None
+    employee_no: Optional[str] = None
+    location_id: Optional[int] = None
+    company_id: Optional[int] = None
+    department_id: Optional[int] = None
+    manager_id: Optional[int] = None
+    is_active: Optional[bool] = None
+    # Send true to clear the matching field (None means "leave unchanged")
+    clear_fields: List[str] = []
 
 
 class UserResponse(UserBase):
@@ -35,9 +45,23 @@ class UserResponse(UserBase):
     created_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
     must_change_password: bool = True
+    employee_no: Optional[str] = None
+    title: Optional[str] = None
+    location_id: Optional[int] = None
+    company_id: Optional[int] = None
+    department_id: Optional[int] = None
+    manager_id: Optional[int] = None
+    is_active: bool = True
+    is_shared_account: bool = False
+    can_login: bool = True
 
     class Config:
         from_attributes = True
+
+
+class MeResponse(UserResponse):
+    permissions: List[str] = []
+    groups: List[str] = []
 
 
 class ChangePasswordRequest(BaseModel):
@@ -100,6 +124,9 @@ class DeviceResponse(BaseModel):
     clearance_notes: Optional[str] = None
     created_at: Optional[datetime] = None
     photo_count: int = 0
+    location_id: Optional[int] = None
+    notes: Optional[str] = None
+    type: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -108,6 +135,7 @@ class DeviceResponse(BaseModel):
 class SiteResponse(BaseModel):
     id: int
     name: str
+    code: Optional[str] = None
     class Config:
         from_attributes = True
 
@@ -131,6 +159,9 @@ class DeviceCreate(BaseModel):
 
 
 class DeviceUpdate(BaseModel):
+    location_id: Optional[int] = None
+    notes: Optional[str] = None
+    type: Optional[str] = None
     site: Optional[str] = None
     location: Optional[str] = None
     device_name: Optional[str] = None

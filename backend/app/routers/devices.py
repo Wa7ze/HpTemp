@@ -8,7 +8,8 @@ from .. import models, schemas, crypto, cache
 from ..auth import hash_password
 from ..images import process_upload
 from ..pagination import Page
-from .auth import get_current_user_dep, require_admin, require_inventory_access
+from .auth import get_current_user_dep
+from ..permissions import require
 import re
 
 router = APIRouter()
@@ -66,7 +67,7 @@ def get_stats(db: Session = Depends(get_db), _: models.User = Depends(get_curren
 # ── Filter options (for dropdowns) ───────────────────────────────────────────
 
 @router.get("/options")
-def get_options(db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
+def get_options(db: Session = Depends(get_db), _: models.User = Depends(require("inventory.view"))):
     return cache.get_or_set("devices:options", 120, lambda: _load_options(db))
 
 
@@ -101,7 +102,7 @@ def get_devices(
     os:       str = Query(None),
     dtype:    str = Query(None),   # "laptop" | "pc" | "both"
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.view")),
 ):
     q = (db.query(models.Device)
            .options(joinedload(models.Device.assigned_user))
@@ -163,7 +164,7 @@ def get_clearances(
     response: Response,
     page: Page = Depends(),
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.view")),
 ):
     q = (db.query(models.Device)
            .options(joinedload(models.Device.assigned_user))
@@ -191,7 +192,7 @@ def get_my_devices(db: Session = Depends(get_db), current_user: models.User = De
 def create_device(
     data: schemas.DeviceCreate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.edit")),
 ):
     name = " ".join(data.employee_name.strip().split()).title()
     uid = next((i for i, n in user_names(db) if n.lower() == name.lower()), None)
@@ -242,7 +243,7 @@ def update_device(
     device_id: int,
     data: schemas.DeviceUpdate,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.edit")),
 ):
     device = (db.query(models.Device)
                 .options(joinedload(models.Device.assigned_user))
@@ -263,7 +264,7 @@ def clear_device(
     device_id: int,
     data: schemas.DeviceClear,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_inventory_access),
+    current_user: models.User = Depends(require("inventory.clear")),
 ):
     device = db.query(models.Device).filter(models.Device.id == device_id).first()
     if not device:
@@ -283,7 +284,7 @@ def clear_device(
 def restore_device(
     device_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.clear")),
 ):
     device = (db.query(models.Device)
                 .options(joinedload(models.Device.assigned_user))
@@ -310,7 +311,7 @@ def upload_photo(
     device_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.edit")),
 ):
     if file.size and file.size > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
@@ -330,7 +331,7 @@ def upload_photo(
 def get_photos(
     device_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.view")),
 ):
     photos = (db.query(models.DevicePhoto)
                 .filter(models.DevicePhoto.device_id == device_id)
@@ -342,7 +343,7 @@ def get_photos(
 def get_photo_full(
     photo_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.view")),
 ):
     photo = db.query(models.DevicePhoto).filter(models.DevicePhoto.id == photo_id).first()
     if not photo:
@@ -354,7 +355,7 @@ def get_photo_full(
 def delete_photo(
     photo_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("inventory.edit")),
 ):
     photo = db.query(models.DevicePhoto).filter(models.DevicePhoto.id == photo_id).first()
     if not photo:

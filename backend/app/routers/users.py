@@ -4,7 +4,9 @@ from ..pagination import Page
 from ..database import get_db
 from .. import models, schemas, crypto
 from ..auth import hash_password, verify_password
-from .auth import get_current_user_dep, require_admin, require_inventory_access
+from .. import permissions
+from ..permissions import require
+from .auth import get_current_user_dep, me_payload
 
 router = APIRouter()
 
@@ -14,13 +16,27 @@ def get_users(
     response: Response,
     page: Page = Depends(),
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    _: models.User = Depends(require("users.view")),
 ):
     return page.apply(db.query(models.User).order_by(models.User.id), response)
 
 
+def set_role(db: Session, actor: models.User, user: models.User, role: str) -> None:
+    """Legacy role change: maps the role onto its seeded group (replacing the
+    user's other role groups) and records it in the access audit."""
+    from .access import apply_user_groups
+    role_groups = {g.legacy_role: g for g in db.query(models.AccessGroup).filter(models.AccessGroup.legacy_role.isnot(None))}
+    current = {gid for (gid,) in db.query(models.UserGroup.group_id).filter(models.UserGroup.user_id == user.id)}
+    role_gids = {g.id for g in role_groups.values()}
+    new = (current - role_gids) | ({role_groups[role].id} if role in role_groups else set())
+    apply_user_groups(db, actor, user, sorted(new))
+
+
 @router.post("", response_model=schemas.UserResponse)
-def create_user(user: schemas.UserCreate, db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
+def create_user(user: schemas.UserCreate, db: Session = Depends(get_db),
+                actor: models.User = Depends(require("users.create"))):
+    if user.role and user.role != "Employee" and not permissions.has(db, actor, "access.manage"):
+        raise HTTPException(status_code=403, detail="Only users who manage access can assign roles")
     existing = db.query(models.User).filter(
         models.User.email_hash == crypto.lookup_hash(user.email)
     ).first()
@@ -35,14 +51,17 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db), _: mode
         must_change_password=True,
     )
     db.add(new_user)
+    db.flush()
+    if user.role and user.role != "Employee":
+        set_role(db, actor, new_user, user.role)
     db.commit()
     db.refresh(new_user)
     return new_user
 
 
-@router.get("/me", response_model=schemas.UserResponse)
-def get_me(current_user: models.User = Depends(get_current_user_dep)):
-    return current_user
+@router.get("/me", response_model=schemas.MeResponse)
+def get_me(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_dep)):
+    return {**schemas.UserResponse.model_validate(current_user).model_dump(), **me_payload(db, current_user)}
 
 
 @router.post("/me/change-password")
@@ -142,11 +161,21 @@ def update_own_profile(
     return current_user
 
 
+STRUCTURE_FIELDS = ("location_id", "company_id", "department_id", "manager_id")
+
+
 @router.patch("/{user_id}", response_model=schemas.UserResponse)
-def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(get_db), _: models.User = Depends(require_inventory_access)):
+def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(get_db),
+                actor: models.User = Depends(require("users.edit"))):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    sent = data.model_dump(exclude_unset=True)
+    touches_structure = any(f in sent for f in STRUCTURE_FIELDS) or any(f in STRUCTURE_FIELDS for f in data.clear_fields)
+    if touches_structure and not permissions.has(db, actor, "structure.manage"):
+        raise HTTPException(status_code=403, detail="Changing location, company, department or manager needs structure access")
+    if data.role is not None and data.role != user.role and not permissions.has(db, actor, "access.manage"):
+        raise HTTPException(status_code=403, detail="Only users who manage access can change roles")
     if data.email is not None:
         conflict = db.query(models.User).filter(
             models.User.email_hash == crypto.lookup_hash(data.email),
@@ -155,8 +184,42 @@ def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(ge
         if conflict:
             raise HTTPException(status_code=400, detail="Email already in use by another account")
         user.email = data.email
-    if data.role is not None:
-        user.role = data.role
+    if data.name is not None and data.name.strip():
+        user.name = " ".join(data.name.split())
+    if data.title is not None:
+        user.title = data.title.strip() or None
+    if data.employee_no is not None:
+        emp = data.employee_no.strip().upper().replace(" ", "") or None
+        if emp and db.query(models.User.id).filter(models.User.employee_no == emp, models.User.id != user.id).first():
+            raise HTTPException(status_code=400, detail="Employee number already in use")
+        user.employee_no = emp
+    for f in STRUCTURE_FIELDS:
+        if f in sent and sent[f] is not None:
+            setattr(user, f, sent[f])
+    for f in data.clear_fields:
+        if f in STRUCTURE_FIELDS + ("title", "employee_no"):
+            setattr(user, f, None)
+    if user.manager_id == user.id:
+        raise HTTPException(status_code=400, detail="A user cannot be their own manager")
+    if data.department_id:
+        dept = db.get(models.Department, data.department_id)
+        loc = db.get(models.Location, user.location_id) if user.location_id else None
+        if not dept:
+            raise HTTPException(status_code=400, detail="Unknown department")
+        # A department belongs to a site; the user's location must be in that site
+        if loc and dept.site_id != loc.site_id:
+            raise HTTPException(status_code=400, detail="Department belongs to a different site than the user's location")
+    if data.is_active is not None and data.is_active != user.is_active:
+        if not data.is_active:
+            if user.id == actor.id:
+                raise HTTPException(status_code=400, detail="You cannot deactivate your own account")
+            if permissions.holders(db, "access.manage") == {user.id}:
+                raise HTTPException(status_code=400, detail="Cannot deactivate the last user who manages access")
+        user.is_active = data.is_active
+        db.add(models.AccessAudit(actor_id=actor.id, target_user_id=user.id,
+                                  action="activate" if data.is_active else "deactivate"))
+    if data.role is not None and data.role != user.role:
+        set_role(db, actor, user, data.role)
     db.commit()
     db.refresh(user)
     return user
@@ -167,7 +230,7 @@ def admin_set_password(
     user_id: int,
     data: schemas.AdminSetPasswordRequest,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    actor: models.User = Depends(require("users.set_password")),
 ):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
@@ -177,6 +240,7 @@ def admin_set_password(
     rounds = 14 if user.role in {"Admin", "IT Support"} else 12
     user.hashed_password = hash_password(data.new_password, rounds=rounds)
     user.must_change_password = data.force_change
+    db.add(models.AccessAudit(actor_id=actor.id, target_user_id=user.id, action="set_password"))
     db.commit()
     return {"ok": True}
 
@@ -185,13 +249,30 @@ def admin_set_password(
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_inventory_access),
+    actor: models.User = Depends(require("users.delete")),
 ):
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if user.role == "Admin":
         raise HTTPException(status_code=400, detail="Cannot delete Admin account")
+    if user.id == actor.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    if user.id in permissions.holders(db, "access.manage") and not (permissions.holders(db, "access.manage") - {user.id}):
+        raise HTTPException(status_code=400, detail="Cannot delete the last user who manages access")
+
+    # Detach references from the structure / access / history tables
+    db.query(models.User).filter(models.User.manager_id == user_id).update({"manager_id": None}, synchronize_session=False)
+    db.query(models.Department).filter(models.Department.head_user_id == user_id).update({"head_user_id": None}, synchronize_session=False)
+    db.query(models.UserGroup).filter(models.UserGroup.user_id == user_id).delete(synchronize_session=False)
+    db.query(models.UserPermission).filter(models.UserPermission.user_id == user_id).delete(synchronize_session=False)
+    for col in ("from_user_id", "to_user_id", "changed_by_id"):
+        db.query(models.DeviceHistory).filter(getattr(models.DeviceHistory, col) == user_id).update({col: None}, synchronize_session=False)
+    db.query(models.DataIssue).filter(models.DataIssue.user_id == user_id).update({"user_id": None}, synchronize_session=False)
+    db.query(models.DataIssue).filter(models.DataIssue.resolved_by_id == user_id).update({"resolved_by_id": None}, synchronize_session=False)
+    for col in ("actor_id", "target_user_id"):
+        db.query(models.AccessAudit).filter(getattr(models.AccessAudit, col) == user_id).update({col: None}, synchronize_session=False)
+    db.query(models.ImportBatch).filter(models.ImportBatch.created_by_id == user_id).update({"created_by_id": None}, synchronize_session=False)
 
     # Unassign devices
     db.query(models.Device).filter(
@@ -217,19 +298,12 @@ def delete_user(
 
 # ── Info logs (admin) ─────────────────────────────────────────────────────────
 
-def require_info_logs_access(current_user: models.User = Depends(get_current_user_dep)):
-    from fastapi import HTTPException
-    if current_user.role not in {"Admin", "IT Support"}:
-        raise HTTPException(status_code=403, detail="Access denied")
-    return current_user
-
-
 @router.get("/info-logs", response_model=list[schemas.UserInfoLogResponse])
 def get_info_logs(
     response: Response,
     page: Page = Depends(),
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_info_logs_access),
+    _: models.User = Depends(require("info_updates.view")),
 ):
     query = (
         db.query(models.UserInfoLog)
@@ -246,7 +320,7 @@ def get_info_logs(
 def revert_info_log(
     log_id: int,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_info_logs_access),
+    admin: models.User = Depends(require("info_updates.revert")),
 ):
     log = db.query(models.UserInfoLog).filter(models.UserInfoLog.id == log_id).first()
     if not log:

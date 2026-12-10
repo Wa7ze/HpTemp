@@ -5,14 +5,13 @@ from ..database import get_db
 from .. import models, schemas
 from ..images import process_upload
 from ..pagination import Page
-from .auth import get_current_user_dep, require_admin
+from .auth import get_current_user_dep
+from .. import permissions
+from ..permissions import require
 
 router = APIRouter()
 
 DEPTS = ("IT Support", "Network", "Odoo")
-CLOSER_ROLES  = {"Admin", "IT Support", "Network", "Odoo", "ERP"}
-EDITOR_ROLES  = {"Admin", "IT Support"}
-PRIVILEGED_ROLES = {"Admin", "IT Support", "Network", "Odoo", "ERP"}
 
 KEYWORD_ROUTES = {
     "Network":    ["wifi", "internet", "cable", "lan", "network", "شبكة", "انترنت"],
@@ -77,7 +76,7 @@ def get_tickets(
     current_user: models.User = Depends(get_current_user_dep),
 ):
     query = _load(db.query(models.Ticket))
-    if current_user.role not in PRIVILEGED_ROLES:
+    if not permissions.has(db, current_user, "tickets.view_all"):
         query = query.filter(models.Ticket.creator_id == current_user.id)
     if status:
         query = query.filter(models.Ticket.status == status)
@@ -91,11 +90,12 @@ def create_ticket(
 ):
     dept = ticket.department if ticket.department in DEPTS else _route_ticket(ticket.description)
     priority = "Normal"
-    if current_user.role in EDITOR_ROLES and ticket.priority in ("Normal", "Urgent"):
+    is_editor = permissions.has(db, current_user, "tickets.edit")
+    if is_editor and ticket.priority in ("Normal", "Urgent"):
         priority = ticket.priority
 
     needs_approval = (
-        current_user.role in EDITOR_ROLES
+        is_editor
         and bool(ticket.approval_required)
         and bool(ticket.approval_requested_from_id)
     )
@@ -140,7 +140,7 @@ def update_ticket(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_dep),
 ):
-    if current_user.role not in EDITOR_ROLES:
+    if not permissions.has(db, current_user, "tickets.edit"):
         raise HTTPException(status_code=403, detail="Only admins and IT Support can edit tickets")
     ticket = _load(db.query(models.Ticket)).filter(models.Ticket.id == ticket_id).first()
     if not ticket:
@@ -189,7 +189,7 @@ def close_ticket(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_dep),
 ):
-    if current_user.role not in CLOSER_ROLES:
+    if not permissions.has(db, current_user, "tickets.close"):
         raise HTTPException(status_code=403, detail="You don't have permission to close tickets")
     ticket = db.query(models.Ticket).filter(models.Ticket.id == ticket_id).first()
     if not ticket:
@@ -236,7 +236,7 @@ def _check_ticket_access(ticket_id: int, db: Session, user: models.User) -> mode
     ticket = db.query(models.Ticket).filter(models.Ticket.id == ticket_id).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    if ticket.creator_id != user.id and user.role not in EDITOR_ROLES:
+    if ticket.creator_id != user.id and not permissions.has(db, user, "tickets.attachments_all"):
         raise HTTPException(status_code=403, detail="Not allowed")
     return ticket
 
@@ -293,7 +293,7 @@ def get_ticket_photo_full(
 def delete_ticket_photo(
     photo_id: int,
     db: Session = Depends(get_db),
-    _: models.User = Depends(require_admin),
+    _: models.User = Depends(require("tickets.attachments_delete")),
 ):
     photo = db.query(models.TicketPhoto).filter(models.TicketPhoto.id == photo_id).first()
     if not photo:

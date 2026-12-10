@@ -19,7 +19,19 @@ def hash_password(password: str, rounds: int = 12) -> str:
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode(), hashed.encode())
+    # Import-created accounts carry an unusable "!..." hash until an admin sets a password
+    if not hashed or hashed.startswith("!"):
+        return False
+    try:
+        return bcrypt.checkpw(plain.encode(), hashed.encode())
+    except ValueError:
+        return False
+
+
+def unusable_password() -> str:
+    """A value no password can match: the account exists but cannot log in."""
+    import secrets
+    return "!" + secrets.token_urlsafe(24)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
@@ -37,43 +49,47 @@ def get_current_user(token: str, db: Session) -> Optional[models.User]:
             return None
     except JWTError:
         return None
-    return db.query(models.User).filter(models.User.id == int(user_id)).first()
+    user = db.query(models.User).filter(models.User.id == int(user_id)).first()
+    if user is not None and user.is_active is False:
+        return None   # deactivated accounts lose access immediately
+    return user
 
 
 def create_default_admin(db: Session):
+    """Create the first admin account only when none exists.
+
+    The password comes from the ADMIN_PASSWORD environment variable; nothing is
+    hard-coded and an existing admin's password is never touched here."""
+    import logging
     from . import crypto
     admin_name_hash = crypto.lookup_hash("Admin")
     existing = db.query(models.User).filter(models.User.name_hash == admin_name_hash).first()
     if not existing:
         existing = db.query(models.User).filter(models.User.role == "Admin").first()
-    if not existing:
-        db.add(models.User(
-            name="Admin",
-            email="admin@company.com",
-            role="Admin",
-            hashed_password=hash_password("IT@@lE$$a", rounds=14),
-            must_change_password=False,
-        ))
-        db.commit()
+    if existing:
+        changed = False
+        if existing.name != "Admin":
+            existing.name = "Admin"
+            changed = True
+        if existing.must_change_password:
+            existing.must_change_password = False
+            changed = True
+        if changed:
+            db.commit()
         return
-    # Admin exists — ensure name, password, and must_change_password are up to date
-    needs_commit = False
-    if existing.name != "Admin":
-        existing.name = "Admin"
-        needs_commit = True
-    if existing.must_change_password:
-        existing.must_change_password = False
-        needs_commit = True
-    try:
-        cost = int(existing.hashed_password.split("$")[2])
-    except (IndexError, ValueError):
-        cost = 0
-    if cost < 14:
-        # Covers old "admin123" hash AND any cost-12 "IT@@lE$$a" hash
-        existing.hashed_password = hash_password("IT@@lE$$a", rounds=14)
-        needs_commit = True
-    if needs_commit:
-        db.commit()
+    password = os.getenv("ADMIN_PASSWORD")
+    if not password:
+        logging.getLogger("auth").warning(
+            "No admin account exists and ADMIN_PASSWORD is not set: skipping admin creation.")
+        return
+    db.add(models.User(
+        name="Admin",
+        email="admin@company.com",
+        role="Admin",
+        hashed_password=hash_password(password, rounds=14),
+        must_change_password=False,
+    ))
+    db.commit()
 
 
 def migrate_email_to_alessa(db: Session):

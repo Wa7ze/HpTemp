@@ -59,7 +59,7 @@ def _find_user(identifier: str, db: Session) -> models.User | None:
 def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
     user = _find_user(data.email, db)
 
-    if not user or not verify_password(data.password, user.hashed_password):
+    if not user or user.is_active is False or not verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     # Lazy-upgrade privileged accounts to bcrypt cost 14
@@ -78,14 +78,29 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)):
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
-            "location": user.location,
-            "must_change_password": user.must_change_password,
-        },
+        "user": me_payload(db, user),
+    }
+
+
+def me_payload(db: Session, user: models.User) -> dict:
+    """The signed-in user's own record plus their effective permissions.
+    `role` is still sent so an older frontend keeps working."""
+    from .. import permissions
+    eff = permissions.effective_permissions(db, user.id)
+    groups = sorted({g for srcs in eff.values() for g in srcs if g != "extra"})
+    if not groups:
+        groups = [g for (g,) in db.query(models.AccessGroup.name)
+                  .join(models.UserGroup, models.UserGroup.group_id == models.AccessGroup.id)
+                  .filter(models.UserGroup.user_id == user.id)]
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "location": user.location,
+        "must_change_password": user.must_change_password,
+        "permissions": sorted(eff),
+        "groups": groups,
     }
 
 
@@ -96,16 +111,3 @@ def get_current_user_dep(token: str = Depends(oauth2_scheme), db: Session = Depe
     return user
 
 
-def require_admin(current_user: models.User = Depends(get_current_user_dep)):
-    if current_user.role != "Admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return current_user
-
-
-INVENTORY_ROLES = {"Admin", "IT Support", "Network"}
-
-
-def require_inventory_access(current_user: models.User = Depends(get_current_user_dep)):
-    if current_user.role not in INVENTORY_ROLES:
-        raise HTTPException(status_code=403, detail="Inventory access required")
-    return current_user

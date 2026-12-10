@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from .database import engine, SessionLocal
 from . import models, cache
 from .auth import create_default_admin, migrate_email_to_alessa
-from .routers import auth, devices, tickets, upload, users, sites, metrics
+from .routers import auth, devices, tickets, users, sites, metrics, access, structure as structure_router, data_issues, imports
 from .limiter import limiter
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -70,14 +70,46 @@ def run_migrations():
         "CREATE INDEX IF NOT EXISTS ix_ticket_photos_ticket_id ON ticket_photos (ticket_id)",
         "CREATE INDEX IF NOT EXISTS ix_user_info_logs_created_at ON user_info_logs (created_at)",
         "CREATE INDEX IF NOT EXISTS ix_users_role ON users (role)",
+        # ── Company structure / Users & Access (additive only) ──
+        "ALTER TABLE sites ADD COLUMN IF NOT EXISTS code VARCHAR",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_sites_code ON sites (code)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS location_id INTEGER REFERENCES locations(id)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_no VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS title VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_shared_account BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS department_candidates JSON",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS import_key VARCHAR",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS aliases TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_employee_no ON users (employee_no)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_import_key ON users (import_key)",
+        "CREATE INDEX IF NOT EXISTS ix_users_location_id ON users (location_id)",
+        "CREATE INDEX IF NOT EXISTS ix_users_company_department ON users (company_id, department_id)",
+        "CREATE INDEX IF NOT EXISTS ix_users_department_id ON users (department_id)",
+        "CREATE INDEX IF NOT EXISTS ix_users_manager_id ON users (manager_id)",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_id INTEGER REFERENCES locations(id)",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS notes TEXT",
+        "ALTER TABLE devices ADD COLUMN IF NOT EXISTS import_key VARCHAR",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_devices_import_key ON devices (import_key)",
+        "CREATE INDEX IF NOT EXISTS ix_devices_location_id ON devices (location_id)",
+        "CREATE INDEX IF NOT EXISTS ix_devices_serial_number ON devices (serial_number)",
+        "CREATE INDEX IF NOT EXISTS ix_data_issues_status_kind ON data_issues (status, kind)",
     ]
+    # Every statement is idempotent (IF NOT EXISTS), so this runs safely on each
+    # startup and on every worker. New tables come from create_all() above; new
+    # columns on existing tables come from the ALTERs here.
     with engine.connect() as conn:
         for stmt in stmts:
             try:
                 conn.execute(text(stmt))
                 conn.commit()
-            except Exception:
+            except Exception as e:
                 conn.rollback()   # one failure must not abort the rest
+                if engine.dialect.name == "postgresql":
+                    logging.getLogger("migrations").warning("migration failed: %s -> %s", stmt, e)
 
 
 def encrypt_user_fields(db):
@@ -211,51 +243,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["X-Total-Count", "Server-Timing"],
 )
-
-
-def delete_mazen_matran(db):
-    """Permanently delete every user named 'Mazen Matran' and all their associated data."""
-    import traceback
-    try:
-        all_users = db.query(models.User).all()
-        targets = [u for u in all_users if u.name == "Mazen Matran"]
-        if not targets:
-            return
-        for user in targets:
-            # Null out cleared_by_id references on devices belonging to others
-            db.query(models.Device).filter(models.Device.cleared_by_id == user.id).update(
-                {"cleared_by_id": None}, synchronize_session=False
-            )
-            # Delete device photos, then devices assigned to this user
-            devices = db.query(models.Device).filter(models.Device.assigned_user_id == user.id).all()
-            for device in devices:
-                db.query(models.DevicePhoto).filter(models.DevicePhoto.device_id == device.id).delete(synchronize_session=False)
-                db.delete(device)
-            # Delete ticket photos and tickets created by this user
-            ticket_ids = [t.id for t in db.query(models.Ticket).filter(models.Ticket.creator_id == user.id).all()]
-            if ticket_ids:
-                db.query(models.TicketPhoto).filter(models.TicketPhoto.ticket_id.in_(ticket_ids)).delete(synchronize_session=False)
-                db.query(models.Ticket).filter(models.Ticket.creator_id == user.id).delete(synchronize_session=False)
-            # Null out references on other tickets
-            for col in ("closed_by", "approval_requested_from_id", "approval_resolved_by_id"):
-                db.query(models.Ticket).filter(getattr(models.Ticket, col) == user.id).update(
-                    {col: None}, synchronize_session=False
-                )
-            # Delete / null user info logs
-            db.query(models.UserInfoLog).filter(models.UserInfoLog.user_id == user.id).delete(synchronize_session=False)
-            db.query(models.UserInfoLog).filter(models.UserInfoLog.changed_by_id == user.id).update(
-                {"changed_by_id": None}, synchronize_session=False
-            )
-            db.delete(user)
-        db.commit()
-        print(f"[startup] Permanently deleted {len(targets)} Mazen Matran account(s).")
-    except Exception:
-        db.rollback()
-        traceback.print_exc()
 
 
 def seed_default_sites(db):
@@ -263,6 +254,19 @@ def seed_default_sites(db):
         if not db.query(models.Site).filter(models.Site.name == name).first():
             db.add(models.Site(name=name))
     db.commit()
+
+
+def seed_structure_and_access(db):
+    """Add missing structure reference rows and the seeded access groups.
+    Both only insert; existing rows are never changed."""
+    from . import structure, permissions
+    try:
+        structure.seed(db)
+        db.commit()
+        permissions.seed_groups(db)
+    except Exception:
+        db.rollback()
+        log.exception("[startup] structure/access seeding failed")
 
 
 @app.on_event("startup")
@@ -273,8 +277,8 @@ def startup_event():
         encrypt_user_fields(db)
         create_default_admin(db)
         migrate_email_to_alessa(db)
-        delete_mazen_matran(db)
         seed_default_sites(db)
+        seed_structure_and_access(db)
     finally:
         db.close()
     threading.Thread(target=optimise_existing_photos, daemon=True).start()
@@ -284,9 +288,12 @@ app.include_router(auth.router,    prefix="/api/auth",    tags=["auth"])
 app.include_router(users.router,   prefix="/api/users",   tags=["users"])
 app.include_router(devices.router, prefix="/api/devices", tags=["devices"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
-app.include_router(upload.router,  prefix="/api/upload",  tags=["upload"])
 app.include_router(sites.router,   prefix="/api/sites",   tags=["sites"])
 app.include_router(metrics.router, prefix="/api/metrics", tags=["metrics"])
+app.include_router(access.router,  prefix="/api/access",  tags=["access"])
+app.include_router(structure_router.router, prefix="/api", tags=["structure"])
+app.include_router(data_issues.router, prefix="/api/data-issues", tags=["data-issues"])
+app.include_router(imports.router, prefix="/api/import", tags=["import"])
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
