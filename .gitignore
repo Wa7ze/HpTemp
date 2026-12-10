@@ -1,0 +1,3 @@
+
+# Real handover forms and the company-structure data contain staff names: keep them out of git
+/docs/samples/
