@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useNavDirection } from '../contexts/NavigationContext'
 import {
   Monitor, TicketCheck, LogOut, LayoutDashboard, Database, UserX,
-  Activity, ChevronRight, Menu, X, ClipboardList,
+  Activity, ChevronRight, Menu, X, ClipboardList, ShieldCheck,
 } from 'lucide-react'
 import { useLang, type TKey } from '../i18n'
 import { roleLabel } from '../lib/labels'
@@ -18,7 +18,7 @@ const ProfileModal = lazy(() => import('./ProfileModal'))
 interface LayoutProps { children: React.ReactNode; title: string; subtitle?: string; actions?: React.ReactNode }
 
 export default function Layout({ children, title, subtitle, actions }: LayoutProps) {
-  const { user, logout, isAdmin, isDemo } = useAuth()
+  const { user, logout, isAdmin, isDemo, can } = useAuth()
   const { t, lang } = useLang()
   const direction = useNavDirection()
   const location = useLocation()
@@ -28,22 +28,17 @@ export default function Layout({ children, title, subtitle, actions }: LayoutPro
   const { data: pending } = useApprovalsMy()
   const pendingApprovals = pending?.length ?? 0
 
-  const role = user?.role ?? ''
-
   const handleLogout = () => { logout(); if (!isDemo) window.location.href = '/login' }
 
   const navItems: { to: string; icon: typeof Monitor; label: TKey; badge?: number }[] = [
-    ...(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'].includes(role) ? [
-      { to: '/dashboard', icon: LayoutDashboard, label: 'nav.dashboard' as TKey },
-    ] : []),
-    ...(['Admin', 'IT Support', 'Network'].includes(role) ? [
+    ...(can('dashboard.view') ? [{ to: '/dashboard', icon: LayoutDashboard, label: 'nav.dashboard' as TKey }] : []),
+    ...(can('inventory.view') ? [
       { to: '/inventory',  icon: Database, label: 'nav.inventory' as TKey },
       { to: '/clearances', icon: UserX,    label: 'nav.clearances' as TKey },
     ] : []),
-    ...(['Admin', 'IT Support'].includes(role) ? [
-      { to: '/sessions',     icon: Activity,      label: 'nav.sessions' as TKey },
-      { to: '/info-updates', icon: ClipboardList, label: 'nav.infoUpdates' as TKey },
-    ] : []),
+    ...(can('sessions.view') ? [{ to: '/sessions', icon: Activity, label: 'nav.sessions' as TKey }] : []),
+    ...(can('info_updates.view') ? [{ to: '/info-updates', icon: ClipboardList, label: 'nav.infoUpdates' as TKey }] : []),
+    ...(can('access.manage') ? [{ to: '/access', icon: ShieldCheck, label: 'nav.access' as TKey }] : []),
     { to: '/tickets', icon: TicketCheck, label: 'nav.tickets', badge: pendingApprovals || undefined },
   ]
 

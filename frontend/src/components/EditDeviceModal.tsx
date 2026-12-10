@@ -7,6 +7,7 @@ import { qk, useUpdateDevice } from '../lib/queries'
 import { ASSIGNABLE_ROLES, roleLabel } from '../lib/labels'
 import { toast } from '../lib/toast'
 import { useLang } from '../i18n'
+import { useAuth } from '../contexts/AuthContext'
 import Modal from './ui/Modal'
 import { Field, FormGrid, FormActions, Section, Select, Callout } from './ui/form'
 import { Attachments } from './ui/Files'
@@ -17,6 +18,7 @@ export default function EditDeviceModal({ device, onClose, canDelete, sites }: {
   device: Device; onClose: () => void; canDelete?: boolean; sites?: string[]
 }) {
   const { t, lang } = useLang()
+  const { can } = useAuth()
   const qc = useQueryClient()
   const update = useUpdateDevice()
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -50,7 +52,8 @@ export default function EditDeviceModal({ device, onClose, canDelete, sites }: {
     const email = data.user_email?.trim()
     const role = data.user_role?.trim()
     if (u && email && email !== u.email) userPatch.email = email
-    if (u && role && role !== u.role) userPatch.role = role
+    // Role changes need access management (Users & Access); others only see it
+    if (u && role && role !== u.role && can('access.manage')) userPatch.role = role
     // Optimistic: table updates and modal closes now; rolled back with a toast on failure
     update.mutate({ id: device.id, patch: devicePayload(data), userId: u?.id, userPatch })
     onClose()
@@ -88,8 +91,8 @@ export default function EditDeviceModal({ device, onClose, canDelete, sites }: {
             </Field>
           )}
           {u && (
-            <Field label={t('device.userType')}>
-              <Select {...register('user_role')}>
+            <Field label={t('device.userType')} hint={can('access.manage') ? undefined : t('access.roleManagedHint')}>
+              <Select {...register('user_role')} disabled={!can('access.manage')}>
                 {ASSIGNABLE_ROLES.map(r => <option key={r} value={r}>{roleLabel(r, lang)}</option>)}
               </Select>
             </Field>

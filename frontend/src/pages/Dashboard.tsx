@@ -17,14 +17,13 @@ const Tile = ({ i, children }: { i: number; children: React.ReactNode }) => (
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { can } = useAuth()
   const { t, lang } = useLang()
   const { data: stats, isLoading } = useStats()
   const loading = useSkeleton(isLoading)
 
-  const role = user?.role ?? ''
-  const canSeeSessions  = role === 'Admin' || role === 'IT Support'
-  const canSeeInventory = role === 'Admin' || role === 'IT Support' || role === 'Network'
+  const canSeeSessions  = can('sessions.view')
+  const canSeeInventory = can('inventory.view')
 
   const total      = stats?.total_devices ?? 0
   const laptopPct  = total > 0 ? Math.round((stats?.laptops  ?? 0) / total * 100) : 0

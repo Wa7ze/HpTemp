@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import Layout from '../components/Layout'
 import {
   Search, Plus, Pencil, Trash2, Laptop, Monitor, ServerCrash, X, Check,
-  ZoomIn, ZoomOut, Upload, Table2, FileImage, KeyRound, SlidersHorizontal, ChevronLeft,
+  ZoomIn, ZoomOut, Upload, Table2, FileImage, KeyRound, SlidersHorizontal, ChevronLeft, AlertTriangle, ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLang } from '../i18n'
@@ -21,15 +21,23 @@ import { useListTransition } from '../lib/useListTransition'
 import Modal from '../components/ui/Modal'
 import { Attachments } from '../components/ui/Files'
 import type { Device } from '../lib/types'
+import { useStructureIndex, type StructureIndex } from '../lib/structure'
+import { useDataIssueSummary } from '../lib/inventoryQueries'
 
 const EditDeviceModal  = lazy(() => import('../components/EditDeviceModal'))
 const AddDeviceModal   = lazy(() => import('../components/AddDeviceModal'))
 const ClearDeviceModal = lazy(() => import('../components/ClearDeviceModal'))
 const SetPasswordModal = lazy(() => import('../components/SetPasswordModal'))
-const UploadZone       = lazy(() => import('../components/UploadZone'))
+const ImportCenter     = lazy(() => import('../components/inventory/ImportCenter'))
+const DataIssues       = lazy(() => import('../components/inventory/DataIssues'))
 
 type DType = '' | 'laptop' | 'pc' | 'both'
 type SortBy = 'location' | 'name_asc' | 'name_desc' | 'date_new' | 'date_old'
+type GroupBy = '' | 'site' | 'location' | 'company' | 'department'
+type Pick = number | 'none' | ''
+/** A table line: a device, or a group header when "Group by" is on (negative ids) */
+type Line = { id: number; d?: Device; group?: { label: string; count: number } }
+const NONE = 'none' as const
 
 // Default department sort order — applied whenever sortBy === 'location'
 const LOCATION_ORDER = ['showroom', 'ho-1st', 'ho-2nd', 'ho-6th', 'ho-7th', 'admin', 'apl', 'h-vac', 'wh', 'ryd-sc']
@@ -58,11 +66,14 @@ const cell = (v: string | null | undefined, mono = false) =>
 
 // ── One table row; memoised so typing in search only re-renders changed rows ─
 const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
-  d: Device; index: number; showSiteCol: boolean; isAdmin: boolean; leaving: boolean
+  d: Device; index: number; showSiteCol: boolean; canSetPassword: boolean; leaving: boolean; sx: StructureIndex
   onEdit: (d: Device) => void; onClear: (d: Device) => void; onDocs: (d: Device) => void; onKey: (d: Device) => void
-}>(function DeviceRow({ d, index, showSiteCol, isAdmin, leaving, onEdit, onClear, onDocs, onKey }, ref) {
+}>(function DeviceRow({ d, index, showSiteCol, canSetPassword, leaving, sx, onEdit, onClear, onDocs, onKey }, ref) {
   const { t, lang } = useLang()
   const role = d.assigned_user?.role
+  const locId = sx.deviceLocation(d)
+  const company = sx.company.get(d.assigned_user?.company_id ?? -1)?.code
+  const dept = sx.deptLabel(d.assigned_user?.department_id, lang)
   return (
     <tr ref={ref} data-index={index} data-id={d.id} className="border-b border-border/40 hover:bg-surface-2/60 transition-colors group"
       style={leaving ? { opacity: 0, transition: `opacity ${dur(0.15)}s ease` } : undefined}>
@@ -76,8 +87,12 @@ const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
       {showSiteCol && (
         <td className="td"><span className="badge bg-surface-2 text-muted border-border" dir="auto">{d.site ?? '—'}</span></td>
       )}
-      {cell(d.location)}
-      {cell(d.employee_num, true)}
+      {cell(locId != null ? sx.location.get(locId)?.name ?? d.location : d.location)}
+      <td className="td text-xs">
+        <p className="text-primary"><span dir="auto">{company ?? '—'}</span></p>
+        <p className="text-muted"><span dir="auto">{dept ?? ''}</span></p>
+      </td>
+      {cell(d.assigned_user?.employee_no ?? d.employee_num, true)}
       {cell(d.ext_num, true)}
       {cell(d.ip_address, true)}
       <td className="td">
@@ -101,7 +116,7 @@ const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
           {/* Visible on hover, on keyboard focus, and always on touch screens */}
           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
             <button onClick={() => onEdit(d)} className="btn-secondary btn-sm"><Pencil className="w-3 h-3" />{t('common.edit')}</button>
-            {isAdmin && d.assigned_user && (
+            {canSetPassword && d.assigned_user && (
               <button onClick={() => onKey(d)} className="icon-btn w-8 h-8 hover:text-amber-300" title={t('password.setTitle')} aria-label={t('password.setTitle')}>
                 <KeyRound className="w-3.5 h-3.5" />
               </button>
@@ -115,6 +130,75 @@ const DeviceRow = memo(forwardRef<HTMLTableRowElement, {
     </tr>
   )
 }))
+
+const GroupRow = memo(forwardRef<HTMLTableRowElement, { id: number; index: number; label: string; count: number; colCount: number }>(
+  function GroupRow({ id, index, label, count, colCount }, ref) {
+    return (
+      <tr ref={ref} data-index={index} data-id={id} className="bg-surface-2/70 border-b border-border">
+        <td colSpan={colCount} className="px-4 py-2 text-xs font-semibold text-primary">
+          <span dir="auto">{label}</span> <span className="text-muted font-normal tabular ms-1">{count}</span>
+        </td>
+      </tr>
+    )
+  }))
+
+// ── Location > Company > Department tree with counts ─────────────────────────
+type Tree = Map<number, { n: number; companies: Map<number, { n: number; depts: Map<number, number> }> }>
+
+function StructureTree({ tree, sx, loc, comp, dept, onPick }: {
+  tree: Tree; sx: StructureIndex; loc: Pick; comp: Pick; dept: Pick
+  onPick: (loc: Pick, comp: Pick, dept: Pick) => void
+}) {
+  const { t, lang } = useLang()
+  const key = (v: number) => (v === 0 ? NONE : v) as Pick
+  const row = (active: boolean, depth: number) =>
+    `w-full flex items-center justify-between gap-2 h-8 rounded-lg text-[13px] transition-colors ${depth === 1 ? 'ps-5 pe-2' : depth === 2 ? 'ps-8 pe-2' : 'px-2'} ${active ? 'bg-accent/12 text-accent' : 'text-muted hover:text-primary hover:bg-surface-2'}`
+  const locs = [...tree.entries()].sort((a, b) => (sx.location.get(a[0])?.name ?? '~').localeCompare(sx.location.get(b[0])?.name ?? '~'))
+  if (!locs.length) return null
+  return (
+    <section>
+      <p className="text-[11px] uppercase tracking-wider text-muted font-semibold mb-2">{t('inventory.structure')}</p>
+      <div className="space-y-0.5" role="tree">
+        {locs.map(([lid, l]) => {
+          const lk = key(lid)
+          const open = loc === lk
+          return (
+            <div key={lid} role="treeitem" aria-expanded={open}>
+              <button className={row(open && comp === '', 0)} onClick={() => onPick(open && comp === '' ? '' : lk, '', '')}>
+                <span className="flex items-center gap-1 truncate">
+                  <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${open ? '' : '-rotate-90 rtl:rotate-90'}`} />
+                  <span className="truncate" dir="auto">{lid === 0 ? t('inventory.noLocation') : sx.location.get(lid)?.name}</span>
+                </span>
+                <span className="text-xs opacity-70 tabular">{l.n}</span>
+              </button>
+              {open && [...l.companies.entries()].sort((a, b) => b[1].n - a[1].n).map(([cid, c]) => {
+                const ck = key(cid)
+                const copen = comp === ck
+                return (
+                  <div key={cid}>
+                    <button className={row(copen && dept === '', 1)} onClick={() => onPick(lk, copen && dept === '' ? '' : ck, '')}>
+                      <span className="truncate" dir="auto">{cid === 0 ? t('inventory.noCompany') : sx.company.get(cid)?.code}</span>
+                      <span className="text-xs opacity-70 tabular">{c.n}</span>
+                    </button>
+                    {copen && [...c.depts.entries()].sort((a, b) => b[1] - a[1]).map(([did, n]) => {
+                      const dk = key(did)
+                      return (
+                        <button key={did} className={row(dept === dk, 2)} onClick={() => onPick(lk, ck, dept === dk ? '' : dk)}>
+                          <span className="truncate" dir="auto">{did === 0 ? t('inventory.noDepartment') : sx.deptLabel(did, lang)}</span>
+                          <span className="text-xs opacity-70 tabular">{n}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
 
 // ── Site list in the filter panel (admins can add / rename inline) ───────────
 function SiteList({ selected, onSelect, counts, total, isAdmin }: {
@@ -196,20 +280,26 @@ function SiteList({ selected, onSelect, counts, total, isAdmin }: {
 }
 
 export default function Inventory() {
-  const { isAdmin } = useAuth()
-  const { t } = useLang()
+  const { can } = useAuth()
+  const canManageSites = can('structure.manage')
+  const { t, lang } = useLang()
+  const sx = useStructureIndex()
+  const { data: issueSummary } = useDataIssueSummary(can('inventory.data_issues'))
   const qc = useQueryClient()
   const { data: devices = [], isLoading } = useDevices()
   const { data: options = { sites: [], locations: [], brands: [], os: [] } } = useOptions()
   const { data: siteObjects = [] } = useSites()
   const loading = useSkeleton(isLoading)
 
-  const [page, setPage] = useState<'records' | 'import'>('records')
+  const [page, setPage] = useState<'records' | 'issues' | 'import'>('records')
   const [zoom, setZoom] = useState(100)
   const [selectedSite, setSelectedSite] = useState('')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 200)
-  const [filterLocation, setFilterLocation] = useState('')
+  const [treeLoc, setTreeLoc] = useState<Pick>('')
+  const [treeComp, setTreeComp] = useState<Pick>('')
+  const [treeDept, setTreeDept] = useState<Pick>('')
+  const [groupBy, setGroupBy] = useState<GroupBy>('')
   const [filterBrand, setFilterBrand] = useState('')
   const [filterOS, setFilterOS] = useState('')
   const [filterType, setFilterType] = useState<DType>('')
@@ -244,28 +334,65 @@ export default function Inventory() {
     return m
   }, [devices])
 
-  const selectSite = (site: string) => { setSelectedSite(site); setFilterLocation('') }
+  const pickTree = (l: Pick, c: Pick, d: Pick) => { setTreeLoc(l); setTreeComp(c); setTreeDept(d) }
+  const selectSite = (site: string) => { setSelectedSite(site); pickTree('', '', '') }
 
-  const locationOptions = useMemo(() => {
-    if (!selectedSite) return options.locations
-    return [...new Set(devices.filter(d => d.site === selectedSite).map(d => d.location).filter(Boolean) as string[])].sort()
-  }, [selectedSite, devices, options.locations])
+  // Structure ids per device (0 = not set), so filters, counts and grouping agree
+  const org = useMemo(() => {
+    const m = new Map<number, { loc: number; comp: number; dept: number }>()
+    for (const d of devices) m.set(d.id, {
+      loc: sx.deviceLocation(d) ?? 0, comp: d.assigned_user?.company_id ?? 0, dept: d.assigned_user?.department_id ?? 0,
+    })
+    return m
+  }, [devices, sx])
 
-  const filtered = useMemo(() => {
+  // Everything except the structure tree: the tree's counts are computed on this
+  const base = useMemo(() => {
     const s = debouncedSearch.trim().toLowerCase()
     const os = filterOS.toLowerCase()
-    const result = devices.filter(d => {
+    return devices.filter(d => {
       if (selectedSite && d.site !== selectedSite) return false
-      if (s && ![
-        d.assigned_user?.name, d.device_name, d.brand, d.model, d.serial_number, d.location,
-        d.lp_os, d.pc_os, d.ext_num, d.employee_num, d.ip_address,
-      ].some(v => v?.toLowerCase().includes(s))) return false
-      if (filterLocation && d.location !== filterLocation) return false
+      if (s) {
+        const o = org.get(d.id)!
+        const hay = [
+          d.assigned_user?.name, d.device_name, d.brand, d.model, d.serial_number, d.location,
+          d.lp_os, d.pc_os, d.ext_num, d.employee_num, d.ip_address, d.assigned_user?.employee_no,
+          sx.company.get(o.comp)?.code, sx.company.get(o.comp)?.name, sx.department.get(o.dept)?.name,
+          sx.department.get(o.dept)?.name_ar, sx.location.get(o.loc)?.name,
+        ]
+        if (!hay.some(v => v?.toLowerCase().includes(s))) return false
+      }
       if (filterBrand && d.brand !== filterBrand) return false
       if (os && d.lp_os?.toLowerCase() !== os && d.pc_os?.toLowerCase() !== os) return false
       if (filterType === 'laptop' && !d.has_laptop) return false
       if (filterType === 'pc' && !d.has_pc) return false
       if (filterType === 'both' && !(d.has_laptop && d.has_pc)) return false
+      return true
+    })
+  }, [devices, org, sx, selectedSite, debouncedSearch, filterBrand, filterOS, filterType])
+
+  const tree = useMemo<Tree>(() => {
+    const out: Tree = new Map()
+    for (const d of base) {
+      const o = org.get(d.id)!
+      const l = out.get(o.loc) ?? { n: 0, companies: new Map() }
+      l.n++
+      const c = l.companies.get(o.comp) ?? { n: 0, depts: new Map() }
+      c.n++
+      c.depts.set(o.dept, (c.depts.get(o.dept) ?? 0) + 1)
+      l.companies.set(o.comp, c)
+      out.set(o.loc, l)
+    }
+    return out
+  }, [base, org])
+
+  const filtered = useMemo(() => {
+    const id = (p: Pick) => (p === NONE ? 0 : p)
+    const result = base.filter(d => {
+      const o = org.get(d.id)!
+      if (treeLoc !== '' && o.loc !== id(treeLoc)) return false
+      if (treeComp !== '' && o.comp !== id(treeComp)) return false
+      if (treeDept !== '' && o.dept !== id(treeDept)) return false
       return true
     })
     const name = (d: Device) => d.assigned_user?.name ?? ''
@@ -277,12 +404,39 @@ export default function Inventory() {
       case 'date_old':  result.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')); break
     }
     return result
-  }, [devices, selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy])
+  }, [base, org, treeLoc, treeComp, treeDept, sortBy])
+
+  // Optional grouping: header lines (negative ids) followed by their devices
+  const lines = useMemo<Line[]>(() => {
+    if (!groupBy) return filtered.map(d => ({ id: d.id, d }))
+    const label = (d: Device): string => {
+      const o = org.get(d.id)!
+      switch (groupBy) {
+        case 'site': return d.site ?? t('inventory.noSite')
+        case 'location': return sx.locationLabel(o.loc) ?? d.location ?? t('inventory.noLocation')
+        case 'company': return sx.company.get(o.comp)?.code ?? t('inventory.noCompany')
+        default: return sx.deptLabel(o.dept, lang) ?? t('inventory.noDepartment')
+      }
+    }
+    const groups = new Map<string, Device[]>()
+    for (const d of filtered) {
+      const k = label(d)
+      groups.set(k, [...(groups.get(k) ?? []), d])
+    }
+    const out: Line[] = []
+    ;[...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([k, ds]) => {
+      let h = 0
+      for (const ch of groupBy + k) h = (h * 31 + ch.charCodeAt(0)) | 0
+      out.push({ id: -1 - Math.abs(h), group: { label: k, count: ds.length } })
+      ds.forEach(d => out.push({ id: d.id, d }))
+    })
+    return out
+  }, [filtered, groupBy, org, sx, lang, t])
 
   const scale = zoom / 100
   // Filter/sort change: non-matching rows fade out, then matching rows slide up into place
-  const { shown, leaving } = useListTransition(filtered, {
-    filterKey: [selectedSite, debouncedSearch, filterLocation, filterBrand, filterOS, filterType, sortBy].join('|'),
+  const { shown, leaving } = useListTransition(lines, {
+    filterKey: [selectedSite, debouncedSearch, treeLoc, treeComp, treeDept, filterBrand, filterOS, filterType, sortBy, groupBy].join('|'),
     paused: loading, scrollRef: tableScrollRef, scale,
   })
 
@@ -299,12 +453,13 @@ export default function Inventory() {
   const padTop = (vItems[0]?.start ?? 0) / scale
   const padBottom = (virtualizer.getTotalSize() - (vItems[vItems.length - 1]?.end ?? 0)) / scale
 
-  const anyFilter = search || filterLocation || filterBrand || filterOS || filterType
-  const activeFilterCount = [selectedSite, filterLocation, filterBrand, filterOS, filterType, sortBy !== 'location'].filter(Boolean).length
-  const clearAll = () => { setSearch(''); setFilterLocation(''); setFilterBrand(''); setFilterOS(''); setFilterType(''); selectSite(''); setSortBy('location') }
+  const anyFilter = search || treeLoc !== '' || filterBrand || filterOS || filterType
+  const activeFilterCount = [selectedSite, treeLoc !== '', filterBrand, filterOS, filterType, sortBy !== 'location', groupBy].filter(Boolean).length
+  const clearAll = () => { setSearch(''); setFilterBrand(''); setFilterOS(''); setFilterType(''); selectSite(''); setSortBy('location'); setGroupBy('') }
 
   const showSiteCol = !selectedSite && siteObjects.length > 1
-  const colCount = showSiteCol ? 17 : 16
+  const colCount = showSiteCol ? 18 : 17
+  const issueCount = issueSummary?.total ?? 0
   const th = 'sticky top-0 z-20 bg-surface-2 border-b border-border th'
 
   const typeLabels: Record<DType, string> = { '': t('common.all'), laptop: t('inventory.laptop'), pc: t('inventory.pc'), both: t('inventory.both') }
@@ -314,20 +469,21 @@ export default function Inventory() {
       <div className="flex-1 min-h-0 flex flex-col">
         <Tabs className="shrink-0" value={page} onChange={setPage} items={[
           { key: 'records', label: t('inventory.records'), icon: <Table2 className="w-3.5 h-3.5" /> },
-          { key: 'import', label: t('inventory.import'), icon: <Upload className="w-3.5 h-3.5" /> },
+          ...(can('inventory.data_issues') ? [{ key: 'issues' as const, label: t('issues.tab'), icon: <AlertTriangle className="w-3.5 h-3.5" />, badge: issueCount || undefined }] : []),
+          ...(can('inventory.import') ? [{ key: 'import' as const, label: t('inventory.import'), icon: <Upload className="w-3.5 h-3.5" /> }] : []),
         ]} />
 
+        {page === 'issues' && (
+          <motion.div key="issues" variants={viewVariants} initial="enter" animate="center" className="flex-1 min-h-0 overflow-auto pt-5">
+            <Suspense fallback={<Skeleton className="h-48 rounded-2xl" />}><DataIssues /></Suspense>
+          </motion.div>
+        )}
+
         {page === 'import' && (
-          <motion.div key="import" variants={viewVariants} initial="enter" animate="center" className="flex-1 overflow-auto pt-6">
-            <div className="max-w-xl space-y-4">
-              <div>
-                <h2 className="font-semibold text-primary">{t('import.title')}</h2>
-                <p className="text-muted text-sm mt-1">{t('import.subtitle')}</p>
-              </div>
-              <Suspense fallback={<Skeleton className="h-48 rounded-2xl" />}>
-                <UploadZone onSuccess={() => [qk.devices, qk.options, qk.sites, qk.stats, qk.users].forEach(k => qc.invalidateQueries({ queryKey: k }))} />
-              </Suspense>
-            </div>
+          <motion.div key="import" variants={viewVariants} initial="enter" animate="center" className="flex-1 min-h-0 overflow-auto pt-5">
+            <Suspense fallback={<Skeleton className="h-48 rounded-2xl" />}>
+              <ImportCenter onImported={() => [qk.devices, qk.options, qk.sites, qk.stats, qk.users, ['structure'], ['data-issues']].forEach(k => qc.invalidateQueries({ queryKey: k }))} />
+            </Suspense>
           </motion.div>
         )}
 
@@ -375,13 +531,14 @@ export default function Inventory() {
                     ? 'translate-x-0 opacity-100 sm:w-64'
                     : '-translate-x-[110%] rtl:translate-x-[110%] opacity-0 pointer-events-none sm:translate-x-0 sm:rtl:translate-x-0 sm:w-0 sm:-me-3'}`}>
                 <div className="card h-full w-72 max-w-full sm:w-64 overflow-y-auto p-4 space-y-6">
-                  {(siteObjects.length > 0 || isAdmin) && (
-                    <SiteList selected={selectedSite} onSelect={selectSite} counts={siteCounts} total={devices.length} isAdmin={isAdmin} />
+                  {(siteObjects.length > 0 || canManageSites) && (
+                    <SiteList selected={selectedSite} onSelect={selectSite} counts={siteCounts} total={devices.length} isAdmin={canManageSites} />
                   )}
+
+                  <StructureTree tree={tree} sx={sx} loc={treeLoc} comp={treeComp} dept={treeDept} onPick={pickTree} />
 
                   <section className="space-y-2">
                     <p className="text-[11px] uppercase tracking-wider text-muted font-semibold">{t('inventory.filterBy')}</p>
-                    <FilterSelect value={filterLocation} onChange={setFilterLocation} options={locationOptions} placeholder={t('inventory.department')} />
                     <FilterSelect value={filterBrand} onChange={setFilterBrand} options={options.brands} placeholder={t('device.brand')} />
                     <FilterSelect value={filterOS} onChange={setFilterOS} options={options.os} placeholder={t('inventory.os')} />
                   </section>
@@ -413,6 +570,17 @@ export default function Inventory() {
                   </section>
 
                   <section>
+                    <p className="text-[11px] uppercase tracking-wider text-muted font-semibold mb-2">{t('inventory.groupBy')}</p>
+                    <Select value={groupBy} onChange={e => setGroupBy(e.target.value as GroupBy)} className={groupBy ? 'text-accent border-accent/30' : 'text-muted'} aria-label={t('inventory.groupBy')}>
+                      <option value="">{t('inventory.groupNone')}</option>
+                      <option value="site">{t('device.site')}</option>
+                      <option value="location">{t('inventory.location')}</option>
+                      <option value="company">{t('inventory.company')}</option>
+                      <option value="department">{t('inventory.department')}</option>
+                    </Select>
+                  </section>
+
+                  <section>
                     <p className="text-[11px] uppercase tracking-wider text-muted font-semibold mb-2">{t('inventory.zoom')}</p>
                     <div className="flex items-center justify-between bg-surface-2 border border-border rounded-xl p-1">
                       <button onClick={() => setZoom(z => Math.max(60, z - 10))} className="icon-btn w-8 h-8" aria-label={t('inventory.zoomOut')}><ZoomOut className="w-3.5 h-3.5" /></button>
@@ -437,7 +605,8 @@ export default function Inventory() {
                         <th className={`${th} px-3`}>{t('inventory.type')}</th>
                         <th className={`${th} sticky start-0 z-30`}>{t('inventory.name')}</th>
                         {showSiteCol && <th className={th}>{t('device.site')}</th>}
-                        <th className={th}>{t('inventory.deptShort')}</th>
+                        <th className={th}>{t('inventory.location')}</th>
+                        <th className={th}>{t('inventory.companyDept')}</th>
                         <th className={th}>{t('field.employee_num')}</th>
                         <th className={th}>{t('field.ext_num')}</th>
                         <th className={th}>{t('field.ip_address')}</th>
@@ -463,12 +632,18 @@ export default function Inventory() {
                       ) : (
                         <>
                           {padTop > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padTop, padding: 0 }} /></tr>}
-                          {vItems.map(vi => (
-                            <DeviceRow key={shown[vi.index].id} ref={virtualizer.measureElement} index={vi.index}
-                              d={shown[vi.index]} showSiteCol={showSiteCol} isAdmin={isAdmin}
-                              leaving={!!leaving?.has(shown[vi.index].id)}
-                              onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
-                          ))}
+                          {vItems.map(vi => {
+                            const line = shown[vi.index]
+                            return line.group ? (
+                              <GroupRow key={line.id} ref={virtualizer.measureElement} index={vi.index} id={line.id}
+                                label={line.group.label} count={line.group.count} colCount={colCount} />
+                            ) : (
+                              <DeviceRow key={line.id} ref={virtualizer.measureElement} index={vi.index}
+                                d={line.d!} showSiteCol={showSiteCol} canSetPassword={can('users.set_password')} sx={sx}
+                                leaving={!!leaving?.has(line.id)}
+                                onEdit={setEditing} onClear={setClearing} onDocs={setViewingDocs} onKey={setKeyDevice} />
+                            )
+                          })}
                           {padBottom > 0 && <tr aria-hidden><td colSpan={colCount} style={{ height: padBottom, padding: 0 }} /></tr>}
                         </>
                       )}

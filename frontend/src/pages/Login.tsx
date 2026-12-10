@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { Monitor, Loader2, Eye } from 'lucide-react'
 import { landingPath } from '../lib/roles'
+import { permissionsOf } from '../lib/permissions'
 import { errorMessage } from '../lib/api'
 import { useLang } from '../i18n'
 import { Field, FormError, PasswordInput } from '../components/ui/form'
@@ -43,7 +44,7 @@ export default function Login() {
     try {
       const loggedInUser = await login(email, password)
       // Full page redirect so localStorage is read fresh on mount — no state timing issues
-      window.location.href = landingPath(loggedInUser.role)
+      window.location.href = landingPath(permissionsOf(loggedInUser))
     } catch (err: any) {
       setError(err?.response?.status === 401 ? t('login.invalid') : errorMessage(err, 'login.invalid'))
       setLoading(false)

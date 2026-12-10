@@ -5,6 +5,7 @@
 
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { createDemoDb, type DemoDb, type DemoDevice, type DemoTicket, type DemoUser } from './mockData'
+import { ALL_PERMISSIONS, ROLE_PERMISSIONS } from '../lib/permissions'
 
 const CLOSER_ROLES     = new Set(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'])
 const EDITOR_ROLES     = new Set(['Admin', 'IT Support'])
@@ -103,7 +104,7 @@ const on = (method: string, pattern: string, handler: Handler) =>
 
 // Auth / users ---------------------------------------------------------------
 
-on('get', '/users/me', () => serializeUser(me()))
+on('get', '/users/me', () => ({ ...serializeUser(me()), permissions: ROLE_PERMISSIONS[me().role] ?? [], groups: GROUP_OF_ROLE[me().role] ? [GROUP_OF_ROLE[me().role]] : [] }))
 
 on('get', '/users', () => { requireRole(INVENTORY_ROLES); return db.users.map(serializeUser) })
 
@@ -441,6 +442,121 @@ on('delete', '/tickets/ticket-photos/:id', m => {
   if (i >= 0) ticketPhotos.splice(i, 1)
   return null
 })
+
+// Company structure, data issues, imports, Users & Access (preview: essentials only) ---
+
+const GROUP_OF_ROLE: Record<string, string> = { Admin: 'Administrators', 'IT Support': 'IT Support', Network: 'Network', ERP: 'ERP', Odoo: 'Odoo' }
+const GROUPS = Object.entries(GROUP_OF_ROLE).map(([role, name], i) => ({ id: i + 1, name, role }))
+const extraPerms = new Map<number, string[]>()
+const dismissed = new Set<string>()
+
+function demoStructure() {
+  const code = (n: string) => /head/i.test(n) ? 'HO' : /service/i.test(n) ? 'SC' : /factory/i.test(n) ? 'FAC' : n.slice(0, 3).toUpperCase()
+  const sites = db.sites.map(s => ({ ...s, code: code(s.name) }))
+  const locations: { id: number; site_id: number; name: string; city: string; legacy_names: string[]; user_count: number }[] = []
+  for (const s of sites) {
+    const names = [...new Set(db.devices.filter(d => d.site === s.name && d.location).map(d => d.location as string))].sort()
+    names.forEach(n => locations.push({ id: 100 + locations.length, site_id: s.id, name: n, city: 'Riyadh', legacy_names: [n], user_count: 0 }))
+  }
+  const companies = [['AIC', 'Alessa Industries Company'], ['AAPC', 'Alessa Air-conditioning Projects Co.'], ['HAASCO', 'Hamad A. Alessa & Sons Co.'],
+    ['ARAC', 'Alessa for Refrigeration and Air Conditioning Co.'], ['AMOC', 'Alessa Maintenance & Operations Co.'], ['UNASSIGNED', 'Unassigned']]
+    .map(([c, n], i) => ({ id: i + 1, code: c, name: n, parent_id: null, aliases: [] as string[] }))
+  const deptNames: Record<string, [string, string][]> = {
+    HO: [['IT Support', 'الدعم الفني'], ['Finance', 'المالية'], ['Human Resources', 'الموارد البشرية'], ['Projects Sales', 'مبيعات المشاريع']],
+    SC: [['Service Center', 'مركز الخدمة'], ['Projects Sales', 'مبيعات المشاريع']],
+    FAC: [['Production', 'الإنتاج'], ['Quality', 'الجودة'], ['R&D', 'البحث والتطوير']],
+  }
+  const departments = sites.flatMap(s => (deptNames[s.code] ?? []).map(([n, ar]) => ({ site_id: s.id, name: n, name_ar: ar })))
+    .map((d, i) => ({ id: i + 1, ...d, default_location_id: null, head_user_id: null }))
+  return { sites, locations, companies, departments }
+}
+
+on('get', '/structure', () => demoStructure())
+
+on('get', '/import/people', (_m, _b, params) => {
+  const q = String(params.q ?? '').toLowerCase()
+  return db.users.filter(u => !q || u.name.toLowerCase().includes(q))
+    .map(u => ({ id: u.id, name: u.name, employee_no: null, location_id: null, is_active: true })).slice(0, 30)
+})
+
+function demoIssues() {
+  requireRole(new Set(['Admin']))
+  const out: any[] = []
+  const bySerial = new Map<string, DemoDevice[]>()
+  for (const d of db.devices.filter(x => !x.cleared && x.serial_number)) bySerial.set(d.serial_number!, [...(bySerial.get(d.serial_number!) ?? []), d])
+  for (const [serial, ds] of bySerial) if (ds.length > 1) out.push({
+    id: 9000 + ds[0].id, kind: 'duplicate_serial', details: { serial },
+    holders: ds.map(d => ({ device_id: d.id, user_id: d.assigned_user_id, user_name: userRef(d.assigned_user_id)?.name ?? null, device: d })),
+  })
+  for (const u of db.users.filter(x => x.role === 'Employee').slice(0, 2))
+    out.push({ id: 9500 + u.id, kind: 'no_department', details: { candidates: ['Finance', 'Projects Sales'] }, holders: [], user: { id: u.id, name: u.name, employee_no: null, location_id: null, department_id: null, company_id: null, department_candidates: ['Finance', 'Projects Sales'] } })
+  return out.filter(i => !dismissed.has(String(i.id)))
+    .map(i => ({ status: 'open', created_at: now(), device: null, user: null, source_file: null, ...i }))
+}
+on('get', '/data-issues', () => demoIssues())
+on('get', '/data-issues/summary', () => {
+  const list = demoIssues()
+  const by_kind: Record<string, number> = {}
+  list.forEach(i => { by_kind[i.kind] = (by_kind[i.kind] ?? 0) + 1 })
+  return { total: list.length, by_kind }
+})
+on('post', '/data-issues/:id/resolve', m => { dismissed.add(m[1]); return { ok: true, resolution: 'Resolved in preview' } })
+
+on('get', '/import/batches', () => [])
+on('get', '/import/history', () => [])
+on('post', '/import/preview', () => { throw new HttpError(400, 'Importing files is turned off in the preview') })
+
+const CATALOG_MODULES: [string, string[]][] = [
+  ['Dashboard', ['dashboard.view']],
+  ['Tickets', ALL_PERMISSIONS.filter(p => p.startsWith('tickets.'))],
+  ['Inventory', ALL_PERMISSIONS.filter(p => p.startsWith('inventory.'))],
+  ['Structure', ['structure.manage']],
+  ['Users', ALL_PERMISSIONS.filter(p => /^(users|sessions|info_updates)\./.test(p))],
+  ['Access', ['access.manage']],
+]
+on('get', '/access/permissions', () => { requireRole(new Set(['Admin']))
+  return CATALOG_MODULES.map(([module, perms]) => ({ module, permissions: perms.map(k => ({ key: k, label: k, label_ar: k })) })) })
+on('get', '/access/groups', () => { requireRole(new Set(['Admin']))
+  return GROUPS.map(g => ({ id: g.id, name: g.name, description: null, is_system: g.role === 'Admin', legacy_role: g.role,
+    permissions: ROLE_PERMISSIONS[g.role] ?? [], member_count: db.users.filter(u => u.role === g.role).length })) })
+on('get', '/access/users', () => { requireRole(new Set(['Admin']))
+  return db.users.map(u => ({ id: u.id, name: u.name, email: u.email, role: u.role, employee_no: null, title: null,
+    location_id: null, company_id: null, department_id: null, site_id: null, group_ids: GROUPS.filter(g => g.role === u.role).map(g => g.id),
+    extra_count: (extraPerms.get(u.id) ?? []).length, computers: db.devices.filter(d => d.assigned_user_id === u.id && d.device_name).map(d => d.device_name),
+    is_active: true, can_login: true, is_shared_account: false, last_login: u.last_login })) })
+function accessDetail(id: number) {
+  const u = db.users.find(x => x.id === id)
+  if (!u) throw new HttpError(404, 'User not found')
+  const fromGroup = ROLE_PERMISSIONS[u.role] ?? []
+  const extra = extraPerms.get(id) ?? []
+  const eff = new Map<string, string[]>()
+  fromGroup.forEach(p => eff.set(p, [GROUP_OF_ROLE[u.role]]))
+  extra.forEach(p => eff.set(p, [...(eff.get(p) ?? []), 'extra']))
+  return {
+    user: { id: u.id, name: u.name, email: u.email, role: u.role, employee_no: null, title: null, location_id: null, company_id: null,
+      department_id: null, manager_id: null, manager_name: null, department_candidates: [], is_active: true, can_login: true,
+      is_shared_account: false, legacy_location: u.location, last_login: u.last_login, created_at: u.created_at },
+    reports: [],
+    devices: db.devices.filter(d => d.assigned_user_id === id).map(d => ({ id: d.id, type: null, brand: d.brand, model: d.model,
+      serial_number: d.serial_number, device_name: d.device_name, has_laptop: d.has_laptop, has_pc: d.has_pc, cleared: d.cleared, location_id: null })),
+    group_ids: GROUPS.filter(g => g.role === u.role).map(g => g.id),
+    extra_permissions: extra,
+    effective: [...eff.entries()].map(([permission, sources]) => ({ permission, sources })),
+    audit: [],
+  }
+}
+on('get', '/access/users/:id', m => { requireRole(new Set(['Admin'])); return accessDetail(Number(m[1])) })
+on('put', '/access/users/:id/groups', (m, body) => {
+  requireRole(new Set(['Admin']))
+  const u = db.users.find(x => x.id === Number(m[1]))
+  const ids: number[] = body.group_ids ?? []
+  if (u && u.id === me().id && !ids.includes(1)) throw new HttpError(400, 'You cannot remove your own access management')
+  if (u) u.role = GROUPS.find(g => ids.includes(g.id))?.role ?? 'Employee'
+  return accessDetail(Number(m[1]))
+})
+on('put', '/access/users/:id/permissions', (m, body) => { requireRole(new Set(['Admin'])); extraPerms.set(Number(m[1]), body.permissions ?? []); return accessDetail(Number(m[1])) })
+on('put', '/access/groups/:id/permissions', () => { throw new HttpError(400, 'Group permissions can’t be changed in the preview') })
+on('post', '/access/groups', () => { throw new HttpError(400, 'Groups can’t be created in the preview') })
 
 // ── Axios adapter ────────────────────────────────────────────────────────────
 

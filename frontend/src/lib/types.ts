@@ -6,6 +6,14 @@ export interface UserRef {
   email: string
   role?: string
   location?: string | null
+  employee_no?: string | null
+  title?: string | null
+  location_id?: number | null
+  company_id?: number | null
+  department_id?: number | null
+  manager_id?: number | null
+  is_active?: boolean
+  can_login?: boolean
 }
 
 export interface AppUser extends UserRef {
@@ -62,6 +70,9 @@ export interface Device {
   created_at: string | null
   photo_count: number
   assigned_user: UserRef | null
+  location_id?: number | null
+  notes?: string | null
+  type?: string | null
 }
 
 export interface Photo {
@@ -72,7 +83,7 @@ export interface Photo {
   created_at: string | null
 }
 
-export interface Site { id: number; name: string }
+export interface Site { id: number; name: string; code?: string | null }
 
 export interface Options { sites: string[]; locations: string[]; brands: string[]; os: string[] }
 

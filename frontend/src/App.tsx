@@ -15,26 +15,25 @@ const FirstLoginProfileModal = lazy(() => import('./components/FirstLoginProfile
 
 const queryClient = makeQueryClient()
 
-function ProtectedRoute({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: Set<string> }) {
-  const { user, token } = useAuth()
+function ProtectedRoute({ children, perm }: { children: React.ReactNode; perm?: string }) {
+  const { user, token, can } = useAuth()
   if (!token || !user) return <Navigate to="/login" replace />
-  if (allowedRoles && !allowedRoles.has(user.role)) return <Navigate to="/tickets" replace />
+  if (perm && !can(perm)) return <Navigate to="/tickets" replace />
   return <>{children}</>
 }
 
 /** After sign-in, fetch the code for the pages this user can open while the browser is idle,
  *  so later navigation is instant. */
 function usePrefetchPages() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   useEffect(() => {
     if (!user) return
-    const role = user.role
-    const wanted = PAGES.filter(p => !p.roles || p.roles.has(role))
+    const wanted = PAGES.filter(p => !p.perm || can(p.perm))
     const run = () => wanted.forEach(p => p.load().catch(() => {}))
     const idle = (window as any).requestIdleCallback
     const id = idle ? idle(run, { timeout: 5000 }) : setTimeout(run, 2500)
     return () => { (window as any).cancelIdleCallback?.(id); clearTimeout(id) }
-  }, [user?.role])
+  }, [user?.role, user?.permissions?.join(',')])
 }
 
 function FirstLoginGate({ children }: { children: React.ReactNode }) {
@@ -84,8 +83,8 @@ export default function App() {
               <Suspense fallback={<ShellSkeleton />}>
                 <Routes>
                   <Route path="/login"        element={<Login />} />
-                  {PAGES.map(({ path, roles, Component }) => (
-                    <Route key={path} path={path} element={<ProtectedRoute allowedRoles={roles}><Component /></ProtectedRoute>} />
+                  {PAGES.map(({ path, perm, Component }) => (
+                    <Route key={path} path={path} element={<ProtectedRoute perm={perm}><Component /></ProtectedRoute>} />
                   ))}
                   <Route path="/approvals"    element={<Navigate to="/tickets" replace />} />
                   <Route path="*"             element={<Navigate to="/tickets" replace />} />

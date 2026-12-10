@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import api from '../lib/api'
+import { permissionsOf } from '../lib/permissions'
 
 export interface User {
   id: number
@@ -8,6 +9,8 @@ export interface User {
   role: string
   location: string | null
   must_change_password: boolean
+  permissions?: string[]
+  groups?: string[]
 }
 
 export interface AuthContextType {
@@ -16,18 +19,14 @@ export interface AuthContextType {
   login: (email: string, password: string) => Promise<User>
   logout: () => void
   setUser: (u: User) => void
-  isAdmin: boolean
-  isPrivileged: boolean  // can close tickets, see all tickets
-  isEditor: boolean      // can edit tickets + set priority (Admin, IT Support)
+  /** True when the signed-in user holds this permission (Users & Access) */
+  can: (permission: string) => boolean
+  isAdmin: boolean       // manages access (Administrators group)
+  isPrivileged: boolean  // can see all tickets and close them
+  isEditor: boolean      // can edit tickets + set priority
   userDept: string | null  // the department this user's role maps to
   isDemo?: boolean         // true inside the login-page preview (mock data, no backend)
 }
-
-// Roles allowed to close tickets
-export const CLOSER_ROLES = new Set(['Admin', 'IT Support', 'Network', 'Odoo', 'ERP'])
-
-// Roles allowed to edit ticket fields and set priority
-export const EDITOR_ROLES = new Set(['Admin', 'IT Support'])
 
 // Maps a user's role to their primary department tab
 export const ROLE_TO_DEPT: Record<string, string> = {
@@ -39,12 +38,14 @@ export const ROLE_TO_DEPT: Record<string, string> = {
 
 export const AuthContext = createContext<AuthContextType>(null!)
 
-export function roleFlags(role: string) {
+export function authFlags(user: User | null) {
+  const perms = permissionsOf(user)
   return {
-    isAdmin:      role === 'Admin',
-    isPrivileged: CLOSER_ROLES.has(role),
-    isEditor:     EDITOR_ROLES.has(role),
-    userDept:     ROLE_TO_DEPT[role] ?? null,
+    can:          (p: string) => perms.has(p),
+    isAdmin:      perms.has('access.manage'),
+    isPrivileged: perms.has('tickets.view_all'),
+    isEditor:     perms.has('tickets.edit'),
+    userDept:     ROLE_TO_DEPT[user?.role ?? ''] ?? null,
   }
 }
 
@@ -76,9 +77,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('user', JSON.stringify(u))
   }, [])
 
+  // Refresh the saved user once per visit so permission changes made by an admin apply
+  useEffect(() => {
+    if (!token) return
+    api.get<User>('/users/me').then(({ data }) => {
+      setUser(prev => {
+        if (!prev) return prev
+        const next = { ...prev, ...data }
+        localStorage.setItem('user', JSON.stringify(next))
+        return next
+      })
+    }).catch(() => {})
+  }, [token])
+
   // Memoised so consumers only re-render when auth state actually changes
   const value = useMemo<AuthContextType>(() => ({
-    user, token, login, logout, setUser: setUserFn, ...roleFlags(user?.role ?? ''),
+    user, token, login, logout, setUser: setUserFn, ...authFlags(user),
   }), [user, token, login, logout, setUserFn])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

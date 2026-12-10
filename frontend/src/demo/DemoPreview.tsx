@@ -8,7 +8,8 @@ import {
   ShieldCheck, Wrench, Wifi, HardDrive, Database, User as UserIcon,
   RotateCcw, X, Lock, LogOut, Sparkles,
 } from 'lucide-react'
-import { AuthContext, roleFlags, type User } from '../contexts/AuthContext'
+import { AuthContext, authFlags, type User } from '../contexts/AuthContext'
+import { permissionsOf } from '../lib/permissions'
 import { makeQueryClient } from '../lib/queries'
 import { roleLabel } from '../lib/labels'
 import { useLang } from '../i18n'
@@ -35,8 +36,8 @@ const ROLE_ICONS: Record<string, typeof UserIcon> = {
   'Employee':   UserIcon,
 }
 
-function Guard({ role, allowed, children }: { role: string; allowed?: Set<string>; children: React.ReactNode }) {
-  if (allowed && !allowed.has(role)) return <Navigate to="/tickets" replace />
+function Guard({ perms, perm, children }: { perms: Set<string>; perm?: string; children: React.ReactNode }) {
+  if (perm && !perms.has(perm)) return <Navigate to="/tickets" replace />
   return <>{children}</>
 }
 
@@ -90,7 +91,7 @@ function ScaledDesktop({ children }: { children: React.ReactNode }) {
 }
 
 function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User) => void; onSignOut: () => void }) {
-  const role = user.role
+  const perms = permissionsOf(user)
   // Own cache per preview session, so one demo role never sees another's cached data
   const [queryClient] = useState(makeQueryClient)
   return (
@@ -99,13 +100,13 @@ function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User)
       user, token: 'demo', setUser,
       login: async () => user,
       logout: onSignOut,
-      ...roleFlags(role),
+      ...authFlags(user),
       isDemo:       true,
     }}>
       {/* Detach from the outer BrowserRouter so the preview navigates on its own, without touching the real URL */}
       <UNSAFE_LocationContext.Provider value={null as any}>
         <UNSAFE_RouteContext.Provider value={{ outlet: null, matches: [], isDataRoute: false }}>
-          <MemoryRouter initialEntries={[landingPath(role)]}>
+          <MemoryRouter initialEntries={[landingPath(perms)]}>
             <NavigationProvider>
               <div className="flex flex-col h-full">
                 <AddressBar />
@@ -113,8 +114,8 @@ function DemoSite({ user, setUser, onSignOut }: { user: User; setUser: (u: User)
                   <Suspense fallback={null}>
                     <Routes>
                       {/* Same page list as production (lib/pages.ts) */}
-                      {PAGES.map(({ path, roles, Component }) => (
-                        <Route key={path} path={path} element={<Guard role={role} allowed={roles}><Component /></Guard>} />
+                      {PAGES.map(({ path, perm, Component }) => (
+                        <Route key={path} path={path} element={<Guard perms={perms} perm={perm}><Component /></Guard>} />
                       ))}
                       <Route path="*" element={<Navigate to="/tickets" replace />} />
                     </Routes>
